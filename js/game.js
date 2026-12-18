@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildHuman, GORE_GEO } from './humans.js';
+import { createBloodFluid } from './fluid.js';
 
 const V3 = THREE.Vector3;
 const CELL = 2, WALL_H = 4, EYE = 1.65, P_RAD = 0.35, E_RAD = 0.35;
@@ -113,7 +114,7 @@ const MAT = {
     g.fillStyle = '#2f2823'; g.fillRect(0, 0, S, S);
     for (let r = 0; r < 16; r++) for (let b = -1; b < 5; b++) {
       const v = rnd(-16, 16), x = b * 128 + (r % 2 ? 64 : 0);
-      g.fillStyle = `rgb(${112 + v},${46 + v * 0.5},${34 + v * 0.4})`; g.fillRect(x + 3, r * 32 + 3, 122, 26);
+      g.fillStyle = `rgb(${96 + v},${80 + v * 0.8},${72 + v * 0.7})`; g.fillRect(x + 3, r * 32 + 3, 122, 26);
       g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(x + 3, r * 32 + 24, 122, 5);
       g.fillStyle = 'rgba(255,220,200,.06)'; g.fillRect(x + 3, r * 32 + 3, 122, 3);
       for (let k = 0; k < 3; k++) blob(g, x + rnd(5, 120), r * 32 + rnd(5, 26), rnd(1, 3), 'rgba(0,0,0,.25)');
@@ -183,6 +184,30 @@ const HOLE_MAT = new THREE.MeshStandardMaterial({ map: holeTexture(), transparen
 const BLOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x5c0000, roughness: 0.2, metalness: 0.1, emissive: 0x1a0000 });
 const GORE_MATS = [0x7a0a0a, 0xa02626, 0xc46a6a, 0x4a0000].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, emissive: 0x150000 }));
 const BONE_MAT = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.5 });
+const wet = (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08, emissive: 0x120000, ...o });
+const MEAT_MATS = [0x6e0606, 0x8c1010, 0x5a0303, 0xa22020].map(c => wet(c));
+const FAT_MAT = wet(0xc8a070, { roughness: 0.5 });
+const GUT_MAT = wet(0xa8383a, { roughness: 0.3 });
+const BRAIN_MAT = wet(0xb85a5a, { roughness: 0.4 });
+// lumpy chunk shapes: noise-displaced icosahedra
+const CHUNK_GEOS = [0, 1, 2, 3, 4].map(() => {
+  const g = new THREE.IcosahedronGeometry(0.07, 1), pos = g.attributes.position, v = new V3();
+  const f = [rnd(2, 5), rnd(2, 5), rnd(2, 5)], ph = [rnd(0, 6), rnd(0, 6), rnd(0, 6)];
+  const seen = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i); const key = v.toArray().map(n => n.toFixed(4)).join();
+    let k = seen.get(key);
+    if (k === undefined) { k = 0.65 + 0.35 * Math.sin(v.x * f[0] * 10 + ph[0]) * Math.sin(v.y * f[1] * 10 + ph[1]) + 0.2 * Math.sin(v.z * f[2] * 10 + ph[2]) + rnd(-0.12, 0.12); seen.set(key, k); }
+    v.multiplyScalar(k); pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals(); return g;
+});
+const SHARD_GEO = new THREE.BoxGeometry(0.06, 0.012, 0.035);
+function gutGeo() {
+  const pts = [new V3()], d = new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
+  for (let i = 0; i < 9; i++) { d.add(new V3(rnd(-0.9, 0.9), rnd(-0.9, 0.9), rnd(-0.9, 0.9))).normalize(); pts.push(pts[i].clone().addScaledVector(d, 0.07)); }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, rnd(0.018, 0.026), 7, false);
+}
 
 // ============================================================ world
 const MW = LEVEL[0].length, MH = LEVEL.length;
@@ -275,6 +300,9 @@ const staticTargets = [];
   ground.receiveShadow = true; ground.userData.ground = true;
   scene.add(ground); staticTargets.push(ground);
 }
+// liquid blood on the floor (GPU sim, see fluid.js)
+const fluid = createBloodFluid(renderer, { width: MW * CELL, depth: MH * CELL, solid: (x, z) => { const g = grid[Math.floor(z / CELL)]?.[Math.floor(x / CELL)]; return g === undefined || (g >= 1 && g <= 9); } });
+scene.add(fluid.mesh);
 { // walls (instanced per material)
   const geo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
   const uv = geo.attributes.uv;
@@ -441,12 +469,23 @@ function addDecal(mat, pos, normal, size) {
 }
 const UP = new V3(0, 1, 0);
 function floorSplat(x, z, size) { return addDecal(pick(SPLAT_MATS), new V3(x, 0, z), UP, size); }
+// a corpse bleeds out: volume flows into the floor sim under its chest
 const pools = [];
-function growPool(x, z, max) { const d = floorSplat(x, z, 0.2); pools.push({ d, max, s: 0.2 }); }
+function growPool(x, z, max, e) { pools.push({ x, z, e, t: 16, rate: max * 0.045 }); }
+function updatePools(dt) {
+  const c = new V3();
+  for (let i = pools.length - 1; i >= 0; i--) {
+    const p = pools[i]; p.t -= dt;
+    if (p.t <= 0) { pools.splice(i, 1); continue; }
+    let x = p.x, z = p.z;
+    if (p.e && !p.e.exploded && p.e.chest.parent) { p.e.chest.getWorldPosition(c); if (c.y < 0.6) { x = c.x; z = c.z; } else continue; }
+    fluid.spill(x + rnd(-0.15, 0.15), z + rnd(-0.15, 0.15), p.rate * dt * Math.min(1, p.t / 6), 0.2);
+  }
+}
 
-const PMAX = 5000;
+const PMAX = 9000;
 const pGeo = new THREE.IcosahedronGeometry(1, 1);
-const pMat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.1 });
+const pMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.05, emissive: 0x160000 });
 const pMesh = new THREE.InstancedMesh(pGeo, pMat, PMAX);
 pMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); pMesh.frustumCulled = false;
 pMesh.setColorAt(0, new THREE.Color()); scene.add(pMesh);
@@ -460,46 +499,108 @@ function particle(x, y, z, vx, vy, vz, s, life, kind, col) {
   P.x[i] = x; P.y[i] = y; P.z[i] = z; P.vx[i] = vx; P.vy[i] = vy; P.vz[i] = vz; P.s[i] = s; P.life[i] = life; P.k[i] = kind;
   pMesh.setColorAt(i, col);
 }
+// kind 0: liquid droplet (stretches along its velocity, lands as liquid), 2: fine mist
 function blood(pos, dir, n, speed, spread = 0.6) {
   for (let i = 0; i < n; i++) {
-    const sp = speed * rnd(0.3, 1);
+    const sp = speed * rnd(0.3, 1), big = Math.random() < 0.12;
     particle(pos.x, pos.y, pos.z,
       (dir.x + rnd(-spread, spread)) * sp, (dir.y + rnd(-spread, spread) + 0.3) * sp, (dir.z + rnd(-spread, spread)) * sp,
-      rnd(0.008, 0.022), 2.5, 0, pick(BLOOD_COLS));
+      big ? rnd(0.022, 0.034) : rnd(0.007, 0.02), 3, 0, pick(BLOOD_COLS));
+  }
+  // atomised spray around fast impacts
+  const m = Math.min(40, Math.round(n * 0.5 * Math.min(1, speed / 4)));
+  for (let i = 0; i < m; i++) {
+    const sp = speed * rnd(0.4, 1.3);
+    particle(pos.x, pos.y, pos.z, (dir.x + rnd(-1, 1)) * sp, (dir.y + rnd(-0.6, 1)) * sp, (dir.z + rnd(-1, 1)) * sp, rnd(0.004, 0.008), rnd(0.25, 0.6), 2, pick(BLOOD_COLS));
   }
 }
+function drop(x, y, z, s = 0.012) { particle(x, y, z, rnd(-0.1, 0.1), 0, rnd(-0.1, 0.1), s, 3, 0, pick(BLOOD_COLS)); }
 function dust(pos, normal, n) {
   for (let i = 0; i < n; i++) particle(pos.x, pos.y, pos.z, normal.x * rnd(0.5, 2) + rnd(-1, 1), normal.y * rnd(0.5, 2) + rnd(0, 1.5), normal.z * rnd(0.5, 2) + rnd(-1, 1),
     rnd(0.01, 0.025), rnd(0.3, 0.7), 1, tmpC.setHSL(0.08, 0.1, rnd(0.3, 0.55)));
   for (let i = 0; i < 3; i++) particle(pos.x, pos.y, pos.z, normal.x * 4 + rnd(-2, 2), rnd(0, 3), normal.z * 4 + rnd(-2, 2), 0.008, 0.2, 1, tmpC.setRGB(4, 3, 1));
 }
 const pm = pMesh.instanceMatrix.array;
+const dropVol = s => 0.0012 * (s / 0.014) ** 2.4;
+// blood running down walls: decals that grow downward from where a drop hit
+const DRIP_TEX = (() => {
+  const c = canvas(32, 256), g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256); grd.addColorStop(0, 'rgba(110,0,0,.95)'); grd.addColorStop(1, 'rgba(70,0,0,.9)');
+  g.fillStyle = grd; g.beginPath(); g.moveTo(10, 0); g.lineTo(22, 0); g.lineTo(19, 236); g.lineTo(13, 236); g.fill();
+  blob(g, 16, 238, 8, 'rgba(80,0,0,.95)'); blob(g, 14, 234, 2.5, 'rgba(200,60,60,.6)');
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const DRIP_MAT = new THREE.MeshStandardMaterial({ map: DRIP_TEX, transparent: true, depthWrite: false, roughness: 0.08, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+const DRIP_GEO = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);
+const wallDrips = [];
+function wallDrip(pos, n) {
+  let d;
+  if (wallDrips.length < 80) { d = new THREE.Mesh(DRIP_GEO, DRIP_MAT); scene.add(d); }
+  else { d = wallDrips.shift().m; }
+  d.visible = true; d.position.copy(pos).addScaledVector(n, 0.014); d.lookAt(d.position.clone().add(n));
+  const w = rnd(0.025, 0.05); d.scale.set(w, 0.01, 1);
+  wallDrips.push({ m: d, len: 0.01, max: Math.min(pos.y - 0.02, rnd(0.3, 1.8)), v: rnd(0.25, 0.6), x: pos.x - n.x * 0.05, z: pos.z - n.z * 0.05 });
+}
+function updateDrips(dt) {
+  for (const d of wallDrips) {
+    if (d.len >= d.max) continue;
+    d.len = Math.min(d.max, d.len + d.v * dt); d.v *= 1 - 0.35 * dt; if (d.v < 0.03) d.max = d.len;
+    d.m.scale.y = d.len;
+    if (d.len >= d.max && d.max > d.m.position.y - 0.1) fluid.spill(d.x, d.z, 0.004, 0.06);
+  }
+}
 let splatBudget = 0;
 function updateParticles(dt) {
   splatBudget = 12;
   for (let i = 0; i < PMAX; i++) {
     const o = i * 16;
-    if (P.life[i] <= 0) { if (pm[o] !== 0) { pm[o] = pm[o + 5] = pm[o + 10] = 0; } continue; }
+    if (P.life[i] <= 0) { if (pm[o + 15] !== 0) pm.fill(0, o, o + 16); continue; }
     P.life[i] -= dt;
-    P.vy[i] -= (P.k[i] === 0 ? 14 : 6) * dt;
+    const kd = P.k[i];
+    P.vy[i] -= (kd === 0 ? 9.8 : kd === 2 ? 2 : 6) * dt;
+    if (kd === 2) { const f = 1 - Math.min(0.9, 4 * dt); P.vx[i] *= f; P.vy[i] *= f; P.vz[i] *= f; }
+    else if (kd === 0) { const f = 1 - 0.25 * dt; P.vx[i] *= f; P.vz[i] *= f; }
     let nx = P.x[i] + P.vx[i] * dt, nz = P.z[i] + P.vz[i] * dt, ny = P.y[i] + P.vy[i] * dt;
     if (ny < WALL_H && blocked(nx, nz)) {
-      if (P.k[i] === 0 && splatBudget > 0 && Math.random() < 0.35) {
+      if (kd === 0 && splatBudget > 0 && Math.random() < 0.35) {
         splatBudget--;
         const pos = new V3(P.x[i], Math.max(0.05, ny), P.z[i]), n = new V3();
         if (blocked(nx, P.z[i])) { const c = Math.floor(nx / CELL); pos.x = P.vx[i] > 0 ? c * CELL : (c + 1) * CELL; n.set(-Math.sign(P.vx[i]), 0, 0); }
         else { const c = Math.floor(nz / CELL); pos.z = P.vz[i] > 0 ? c * CELL : (c + 1) * CELL; n.set(0, 0, -Math.sign(P.vz[i])); }
-        if (grid[Math.floor(nz / CELL)]?.[Math.floor(nx / CELL)] < 9) addDecal(pick(SPLAT_MATS), pos, n, rnd(0.15, 0.45));
+        if (grid[Math.floor(nz / CELL)]?.[Math.floor(nx / CELL)] < 9) {
+          addDecal(pick(SPLAT_MATS), pos, n, rnd(0.15, 0.45));
+          if (pos.y > 0.3 && Math.random() < 0.5) wallDrip(pos, n);
+        }
       }
+      // liquid that hits a wall runs down it into the pool at its foot
+      if (kd === 0) fluid.spill(P.x[i] - Math.sign(P.vx[i]) * 0.05, P.z[i] - Math.sign(P.vz[i]) * 0.05, dropVol(P.s[i]) * 0.6, 0.08);
       P.life[i] = 0; continue;
     }
     if (ny <= 0) {
-      if (P.k[i] === 0 && splatBudget > 0 && Math.random() < 0.25) { splatBudget--; floorSplat(nx, nz, rnd(0.1, 0.4)); }
+      if (kd === 0) {
+        fluid.spill(nx, nz, dropVol(P.s[i]), 0.05 + P.s[i] * 3);
+        // fast drops splash: a crown of tiny secondary droplets
+        if (P.vy[i] < -4 && P.s[i] > 0.012 && Math.random() < 0.3)
+          for (let k = 0; k < 3; k++) particle(nx, 0.01, nz, rnd(-1, 1), rnd(0.6, 1.4), rnd(-1, 1), P.s[i] * 0.4, 0.5, 0, BLOOD_COLS[0]);
+      }
       P.life[i] = 0; continue;
     }
     P.x[i] = nx; P.y[i] = ny; P.z[i] = nz;
-    const s = P.s[i];
-    pm[o] = s; pm[o + 5] = s; pm[o + 10] = s; pm[o + 12] = nx; pm[o + 13] = ny; pm[o + 14] = nz; pm[o + 15] = 1;
+    let s = P.s[i];
+    if (kd === 2) s *= Math.min(1, P.life[i] * 3);
+    const vx = P.vx[i], vy = P.vy[i], vz = P.vz[i], sp = Math.hypot(vx, vy, vz);
+    if (kd !== 1 && sp > 0.5) {
+      // stretch the droplet along its motion: d = velocity dir, u/w perpendicular
+      const dx = vx / sp, dy = vy / sp, dz = vz / sp, len = Math.max(s, Math.min(s * 7, sp * 0.011));
+      let ux = dz, uz = -dx, ul = Math.hypot(ux, uz); if (ul < 1e-3) { ux = 1; uz = 0; ul = 1; } ux /= ul; uz /= ul;
+      const wx = dy * uz, wy = dz * ux - dx * uz, wz = -dy * ux;
+      pm[o] = ux * s; pm[o + 1] = 0; pm[o + 2] = uz * s; pm[o + 3] = 0;
+      pm[o + 4] = dx * len; pm[o + 5] = dy * len; pm[o + 6] = dz * len; pm[o + 7] = 0;
+      pm[o + 8] = wx * s; pm[o + 9] = wy * s; pm[o + 10] = wz * s; pm[o + 11] = 0;
+    } else {
+      pm[o] = s; pm[o + 1] = pm[o + 2] = pm[o + 3] = pm[o + 4] = 0; pm[o + 5] = s; pm[o + 6] = pm[o + 7] = pm[o + 8] = pm[o + 9] = 0; pm[o + 10] = s; pm[o + 11] = 0;
+    }
+    pm[o + 12] = nx; pm[o + 13] = ny; pm[o + 14] = nz; pm[o + 15] = 1;
   }
   pMesh.instanceMatrix.needsUpdate = true;
   if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
@@ -507,7 +608,22 @@ function updateParticles(dt) {
 
 // flying body parts & gore chunks
 const pieces = [];
-const chunkGeo = new THREE.DodecahedronGeometry(0.07, 0);
+function guts(pos, dir, n, force) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(gutGeo(), GUT_MAT); m.castShadow = true; m.position.copy(pos); dyn.add(m);
+    pieces.push({ o: m, v: new V3(dir.x * force * rnd(0.3, 1) + rnd(-1.5, 1.5), rnd(1.5, 4.5), dir.z * force * rnd(0.3, 1) + rnd(-1.5, 1.5)), av: new V3(rnd(-6, 6), rnd(-6, 6), rnd(-6, 6)), r: 0.03, rest: false, bleed: 1.2, smear: 1 });
+    if (pieces.length > 160) { const old = pieces.shift(); dyn.remove(old.o); }
+  }
+}
+// guts hanging out of a cut, attached to the body
+function hangGuts(parent, at) {
+  for (let i = 0; i < 3; i++) {
+    const pts = [new V3()]; let d = new V3(rnd(-0.3, 0.3), 1, rnd(-0.3, 0.3)).normalize();
+    for (let k = 0; k < 8; k++) { d = d.add(new V3(rnd(-0.6, 0.6), rnd(-0.2, 0.4), rnd(-0.6, 0.6))).normalize(); pts.push(pts[k].clone().addScaledVector(d, 0.06)); }
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, rnd(0.016, 0.024), 7, false), GUT_MAT);
+    m.position.copy(at); m.scale.setScalar(1 / parent.getWorldScale(new V3()).x); parent.add(m);
+  }
+}
 function launch(obj, v) {
   obj.updateWorldMatrix(true, true);
   const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new V3()), size = box.getSize(new V3());
@@ -515,10 +631,15 @@ function launch(obj, v) {
   pieces.push({ o: holder, v, av: new V3(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12)), r: clamp(Math.min(size.x, size.y, size.z) / 2, 0.04, 0.25), rest: false, bleed: 1 });
   if (pieces.length > 160) { const old = pieces.shift(); dyn.remove(old.o); }
 }
-function chunk(pos, dir, n, force) {
+function chunk(pos, dir, n, force, kind = 'meat') {
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(chunkGeo, Math.random() < 0.15 ? BONE_MAT : pick(GORE_MATS));
-    m.scale.set(rnd(0.6, 1.8), rnd(0.5, 1.2), rnd(0.6, 1.6)); m.castShadow = true;
+    const roll = Math.random();
+    const isShard = kind === 'skull' ? roll < 0.5 : roll < 0.12;
+    const geo = isShard ? SHARD_GEO : pick(CHUNK_GEOS);
+    const mat = isShard ? BONE_MAT : kind === 'skull' ? (roll < 0.8 ? BRAIN_MAT : pick(MEAT_MATS)) : roll < 0.2 ? FAT_MAT : pick(MEAT_MATS);
+    const m = new THREE.Mesh(geo, mat);
+    if (isShard) m.scale.set(rnd(0.6, 1.6), 1, rnd(0.6, 1.4)); else m.scale.set(rnd(0.6, 1.8), rnd(0.5, 1.2), rnd(0.6, 1.6));
+    m.castShadow = true;
     m.position.copy(pos).add(new V3(rnd(-0.2, 0.2), rnd(-0.2, 0.2), rnd(-0.2, 0.2)));
     dyn.add(m);
     pieces.push({ o: m, v: new V3(dir.x * force * rnd(0.3, 1) + rnd(-2, 2), rnd(2, 6), dir.z * force * rnd(0.3, 1) + rnd(-2, 2)), av: new V3(rnd(-15, 15), rnd(-15, 15), rnd(-15, 15)), r: 0.06, rest: false, bleed: 0.6 });
@@ -537,14 +658,19 @@ function updatePieces(dt) {
     if (blocked(o.position.x, nz)) p.v.z *= -0.4; else o.position.z = nz;
     o.position.y += p.v.y * dt;
     o.rotation.x += p.av.x * dt; o.rotation.y += p.av.y * dt; o.rotation.z += p.av.z * dt;
-    if (p.bleed > 0) { p.bleed -= dt; if (Math.random() < 0.6) blood(o.position, new V3(0, 0, 0), 1, 0.5); }
+    if (p.bleed > 0) { p.bleed -= dt; if (Math.random() < 0.7) drop(o.position.x, o.position.y, o.position.z, rnd(0.008, 0.016)); }
     if (o.position.y < p.r) {
       o.position.y = p.r;
       if (p.v.y < -2.5) {
         p.v.y *= -0.3; p.v.x *= 0.55; p.v.z *= 0.55; p.av.multiplyScalar(0.5);
-        floorSplat(o.position.x, o.position.z, rnd(0.25, 0.5));
+        fluid.spill(o.position.x, o.position.z, 0.02, 0.12);
+        blood(new V3(o.position.x, 0.03, o.position.z), new V3(p.v.x * 0.1, 0.5, p.v.z * 0.1), 4, 1.5, 0.8);
         if (thudT <= 0) { AUDIO.splat(); thudT = 0.08; }
-      } else { p.rest = true; floorSplat(o.position.x, o.position.z, rnd(0.3, 0.6)); }
+      } else if (Math.hypot(p.v.x, p.v.z) > 0.4) {
+        // sliding along the floor: friction, and a wet smear behind it
+        p.v.x *= 1 - 3 * dt; p.v.z *= 1 - 3 * dt; p.v.y = 0;
+        fluid.spill(o.position.x, o.position.z, 0.012 * dt * 60 * (p.smear || 0.5), 0.07);
+      } else { p.rest = true; fluid.spill(o.position.x, o.position.z, 0.035, 0.14); }
     }
   }
 }
@@ -556,31 +682,48 @@ function updateBleeders(dt) {
     if (b.t <= 0 || !b.obj.parent) { bleeders.splice(i, 1); continue; }
     b.obj.getWorldPosition(wp); b.obj.getWorldQuaternion(wq);
     const dir = b.dir.clone().applyQuaternion(wq);
-    const n = Math.ceil(b.rate * dt * Math.min(1, b.t));
-    blood(wp, dir, n, b.force, 0.25);
+    b.ph = (b.ph ?? Math.random()) + dt * (b.hr || 1.6);           // heart rate, beats per second
+    const beat = Math.pow(Math.max(0, Math.sin(b.ph * Math.PI * 2)), 4); // sharp systolic pulse
+    const fade = Math.min(1, b.t / 1.5), pulse = b.rate > 30 ? 0.15 + 0.85 * beat : 1;
+    const n = Math.round(b.rate * dt * fade * pulse * 1.4 + Math.random() * 0.6);
+    if (n > 0) blood(wp, dir, n, b.force * (0.5 + 0.5 * pulse) * (0.6 + 0.4 * fade), 0.18);
   }
 }
 
-// screen blood
+// screen blood: thick splats whose liquid runs down the screen in drips
 const splats = [];
 function screenSplat(n) {
+  const k = innerHeight / 900;
   for (let i = 0; i < n; i++) {
-    const r = rnd(15, 70) * innerHeight / 900;
-    const pts = []; for (let k = 0; k < 8; k++) pts.push([rnd(-r, r) * 1.2, rnd(-r, r) * 1.2, rnd(r * 0.15, r * 0.5)]);
-    splats.push({ x: rnd(0.05, 0.95) * innerWidth, y: rnd(0.05, 0.75) * innerHeight, r, life: rnd(2, 4), drip: 0, pts });
+    const r = rnd(18, 75) * k;
+    const pts = []; for (let j = 0; j < 10; j++) { const a = rnd(0, 7), d = rnd(0.3, 1.25) * r; pts.push([Math.cos(a) * d, Math.sin(a) * d, rnd(r * 0.12, r * 0.45)]); }
+    const sp = []; for (let j = 0; j < 14; j++) { const a = rnd(0, 7), d = rnd(1.3, 2.6) * r; sp.push([Math.cos(a) * d, Math.sin(a) * d, rnd(1, 4) * k]); }
+    const dr = []; for (let j = 0, m = Math.round(rnd(1, 4)); j < m; j++) dr.push({ dx: rnd(-0.8, 0.8) * r, w: rnd(0.1, 0.24) * r, len: 0, v: rnd(40, 160) * k, max: rnd(80, 420) * k });
+    splats.push({ x: rnd(0.05, 0.95) * innerWidth, y: rnd(0.05, 0.7) * innerHeight, r, life: rnd(3, 5.5), pts, sp, dr });
   }
 }
 function drawSplats(dt) {
   sctx.clearRect(0, 0, splatCv.width, splatCv.height);
   for (let i = splats.length - 1; i >= 0; i--) {
-    const s = splats[i]; s.life -= dt; s.drip += dt * 30;
+    const s = splats[i]; s.life -= dt;
     if (s.life <= 0) { splats.splice(i, 1); continue; }
-    sctx.globalAlpha = Math.min(0.85, s.life * 0.5);
-    sctx.fillStyle = '#5a0000';
+    sctx.globalAlpha = Math.min(0.9, s.life * 0.45);
+    const g = sctx.createRadialGradient(s.x - s.r * 0.25, s.y - s.r * 0.25, s.r * 0.1, s.x, s.y, s.r * 1.4);
+    g.addColorStop(0, '#8a0000'); g.addColorStop(0.6, '#5e0000'); g.addColorStop(1, '#3a0000');
+    sctx.fillStyle = g;
     sctx.beginPath(); sctx.arc(s.x, s.y, s.r, 0, 7); sctx.fill();
     for (const [dx, dy, r] of s.pts) { sctx.beginPath(); sctx.arc(s.x + dx, s.y + dy, r, 0, 7); sctx.fill(); }
-    sctx.fillRect(s.x - s.r * 0.12, s.y, s.r * 0.24, s.drip + s.r * 0.5);
-    sctx.fillStyle = 'rgba(150,20,20,.6)'; sctx.beginPath(); sctx.arc(s.x - s.r * 0.3, s.y - s.r * 0.3, s.r * 0.35, 0, 7); sctx.fill();
+    for (const [dx, dy, r] of s.sp) { sctx.beginPath(); sctx.arc(s.x + dx, s.y + dy, r, 0, 7); sctx.fill(); }
+    for (const d of s.dr) {
+      if (d.len < d.max) { d.len += d.v * dt; d.v *= 1 - 0.5 * dt; }
+      const x = s.x + d.dx, y0 = s.y, y1 = s.y + s.r * 0.6 + d.len, w = d.w * Math.max(0.45, 1 - d.len / (d.max * 2));
+      sctx.fillRect(x - w / 2, y0, w, y1 - y0);
+      sctx.beginPath(); sctx.arc(x, y1, w * 0.75, 0, 7); sctx.fill();
+    }
+    // wet highlights
+    sctx.fillStyle = 'rgba(255,120,120,.28)';
+    sctx.beginPath(); sctx.ellipse(s.x - s.r * 0.35, s.y - s.r * 0.4, s.r * 0.28, s.r * 0.14, -0.6, 0, 7); sctx.fill();
+    for (const d of s.dr) { sctx.beginPath(); sctx.arc(s.x + d.dx - d.w * 0.2, s.y + s.r * 0.6 + d.len - d.w * 0.25, d.w * 0.2, 0, 7); sctx.fill(); }
   }
   sctx.globalAlpha = 1;
 }
@@ -660,7 +803,8 @@ function reset() {
   for (let i = dyn.children.length - 1; i >= 0; i--) dyn.remove(dyn.children[i]);
   enemies = []; pickups = []; pieces.length = 0; bleeders.length = 0; pools.length = 0; splats.length = 0;
   for (const d of decals) d.visible = false;
-  P.life.fill(0);
+  for (const d of wallDrips) { d.m.visible = false; d.len = d.max = 0; }
+  P.life.fill(0); fluid.clear();
   const [px, pz] = spawn.player;
   player = { x: px, z: pz, yaw: -Math.PI / 2, pitch: 0, hp: 100, bobT: 0, moving: 0, wpn: 0, cd: 0, animT: 9, ammo: { bullets: 80, shells: 24 },
     sawing: false, sawTick: 0, sawHit: 0, punchSide: 0, switchT: 0, blood: 0, dead: false, swayX: 0, swayY: 0, keys: {} };
@@ -710,7 +854,7 @@ function addWound(e, h) {
   w.userData.enemy = e; w.userData.part = h.part;
   e.wounds.push(w); if (e.wounds.length > 30) { const o = e.wounds.shift(); o.parent && o.parent.remove(o); }
   // a little blood runs down from the wound
-  bleeders.push({ obj: w, dir: new V3(0, 0, 1), t: 0.6, rate: 12, force: 0.6 });
+  bleeders.push({ obj: w, dir: new V3(0, 0, 1), t: 2.5, rate: 8, force: 0.4 });
 }
 
 // hits: [{part, dmg, point}]
@@ -725,8 +869,8 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     if (e.limb[h.part] !== undefined) e.limb[h.part] -= h.dmg;
     partCount[h.part] = (partCount[h.part] || 0) + 1;
     if (weapon === 'pistol' || weapon === 'shotgun' || Math.random() < 0.25) addWound(e, h);
-    blood(h.point, dir, weapon === 'saw' ? 10 : 8, rnd(2, 5));
-    blood(h.point, dir.clone().negate(), 3, 2);
+    blood(h.point, dir, weapon === 'saw' ? 16 : 14, rnd(2.5, 6));
+    blood(h.point, dir.clone().negate(), 5, 2);
   }
   e.hp -= total;
   flashEnemy(e); bloodyClothes(e, Math.min(0.25, total / 200));
@@ -757,10 +901,10 @@ function dismember(e, part, dir, force) {
   const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(obj.position); obj.parent.add(stump);
   const bone = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); bone.position.y = 0.04; stump.add(bone);
   const outDir = part === 'head' || part === 'torso' ? new V3(0, 1, 0) : part.startsWith('arm') ? new V3(Math.sign(obj.position.x), 0, 0) : new V3(0, -1, 0);
-  bleeders.push({ obj: stump, dir: outDir, t: part === 'head' || part === 'torso' ? 3.5 : 2.5, rate: 70, force: part === 'head' ? 4.5 : 3 });
+  bleeders.push({ obj: stump, dir: outDir, t: part === 'head' || part === 'torso' ? 6 : 4.5, rate: 90, force: part === 'head' ? 4.5 : 3.2 });
   const s2 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); obj.add(s2);
   const bone2 = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); bone2.position.y = 0.04; s2.add(bone2);
-  bleeders.push({ obj: s2, dir: new V3(0, 1, 0), t: 1.2, rate: 25, force: 1.5 });
+  bleeders.push({ obj: s2, dir: new V3(0, 1, 0), t: 2.5, rate: 25, force: 1.2 });
   const v = new V3(dir.x * force * rnd(0.6, 1.2) + rnd(-1, 1), rnd(2.5, 5), dir.z * force * rnd(0.6, 1.2) + rnd(-1, 1));
   launch(obj, v);
   if (part === 'armR' && e.type === 'gunner') e.type = 'thug';
@@ -777,8 +921,10 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
   let msg = null;
   if (weapon === 'saw') {
     AUDIO.gore();
+    hangGuts(e.hips, e.torso.position.clone());
     dismember(e, 'torso', away, 2.5);
-    chunk(chest, away, 10, 3); blood(chest, UP, 120, 6, 1);
+    chunk(chest, away, 14, 3); guts(chest, away, 2, 2); blood(chest, UP, 220, 6, 1);
+    fluid.spill(e.x, e.z, 0.15, 0.4);
     screenSplat(dist < 2.5 ? 10 : 3); msg = pick(['Sawed in half!', 'Bisected!', 'Carved up!']);
   } else if (weapon === 'shotgun' && (dist < 4.5 || dmg > 90)) {
     AUDIO.gore();
@@ -786,32 +932,33 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
     dismember(e, 'torso', away, 5);
     for (const p of ['legL', 'legR']) if (!e.lost[p]) dismember(e, p, away, 4);
     e.root.visible = false; e.exploded = true;
-    chunk(chest, away, 16, 6); blood(chest, away, 200, 7, 1.2);
+    chunk(chest, away, 24, 6); chunk(chest.clone().setY(chest.y + 0.4), away, 8, 6, 'skull'); guts(chest, away, 4, 5);
+    blood(chest, away, 380, 8, 1.2); fluid.spill(e.x + away.x, e.z + away.z, 0.35, 0.7);
     if (dist < 3) screenSplat(12);
     msg = pick(['Splattered!', 'Gibbed!', 'Pulped!']);
   } else if (part === 'head' && weapon !== 'fists') {
     AUDIO.gore();
     const hp = new V3(); e.head.getWorldPosition(hp);
     e.neck.visible = false; e.lost.head = true;
-    chunk(hp, away, 8, 3); blood(hp, away, 120, 6, 1);
+    chunk(hp, away, 14, 4, 'skull'); blood(hp, away, 220, 7, 0.9);
     const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(e.neck.position); e.torso.add(stump);
-    bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 4, rate: 80, force: 4 });
+    bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 6, rate: 110, force: 4.5 });
     msg = pick(['Headshot!', 'Head popped!', 'Brains out!']);
   } else if (weapon === 'fists') {
     AUDIO.rip();
     const toward = away.clone().negate();
     if (Math.random() < 0.6 || e.lost.armL && e.lost.armR) { dismember(e, 'head', toward, 3); msg = pick(['Head ripped off!', 'Decapitated!']); }
-    else { const side = e.lost.armL ? 'armR' : (e.lost.armR ? 'armL' : pick(['armL', 'armR'])); dismember(e, side, toward, 3); blood(chest, toward, 60, 4); msg = pick(['Arm torn off!', 'Ripped apart!']); }
+    else { const side = e.lost.armL ? 'armR' : (e.lost.armR ? 'armL' : pick(['armL', 'armR'])); dismember(e, side, toward, 3); blood(chest, toward, 120, 4); msg = pick(['Arm torn off!', 'Ripped apart!']); }
     screenSplat(7); player.blood = 1;
   } else {
     AUDIO.splat(); if (Math.random() < 0.7) AUDIO.scream();
-    blood(chest, away, 50, 4);
+    blood(chest, away, 110, 4.5); blood(chest, away.clone().negate(), 40, 2.5);
     if (alreadyLeg) msg = 'Legged!';
   }
   if (!e.exploded) {
     const back = new V3(Math.sin(e.yaw), 0, Math.cos(e.yaw)).multiplyScalar(e.fallDir * -0.9);
-    growPool(e.x + back.x, e.z + back.z, rnd(1.6, 2.4));
-  } else growPool(e.x, e.z, 2.6);
+    growPool(e.x + back.x, e.z + back.z, e.type === 'brute' ? 3 : rnd(1.6, 2.4), e);
+  } else { growPool(e.x, e.z, 3); fluid.spill(e.x, e.z, 0.3, 0.6); }
   if (msg) killMsg(msg);
 }
 
@@ -1234,8 +1381,13 @@ function animateDeath(e, dt) {
 }
 
 function updateFx(dt) {
-  updateParticles(dt); updatePieces(dt); updateBleeders(dt);
-  for (const pl of pools) if (pl.s < pl.max) { pl.s = Math.min(pl.max, pl.s + dt * 0.5); pl.d.scale.set(pl.s, pl.s, 1); }
+  updateParticles(dt); updatePieces(dt); updateBleeders(dt); updatePools(dt); updateDrips(dt);
+  // wounded enemies leave a dripping trail
+  for (const e of enemies) {
+    if (e.dead || !e.wounds.length || !e.root.visible) continue;
+    if (Math.random() < Math.min(8, e.wounds.length * 1.2) * dt) { const w = pick(e.wounds); if (w.parent) { const p = w.getWorldPosition(new V3()); drop(p.x, p.y, p.z); } }
+  }
+  fluid.step(dt);
   flashLight.intensity *= Math.pow(0.0005, dt); vmFlash.intensity *= Math.pow(0.0005, dt);
   shake = Math.max(0, shake - dt * 1.5); hurt = Math.max(0, hurt - dt * 1.1); kick *= Math.pow(0.002, dt);
   comboT -= dt;
@@ -1349,4 +1501,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { keys, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
+window.__game = { V3, keys, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
