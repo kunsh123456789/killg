@@ -72,3 +72,5 @@ const AUDIO = (() => {
     },
   };
 })();
+// extra gore sounds
+AUDIO.rip = () => { AUDIO.crunch(); setTimeout(AUDIO.splat, 60); };

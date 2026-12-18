@@ -4,21 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kill the Gang</title>
-<meta name="claude:search" content="A retro first-person arcade shooter in the style of 90s Doom-like games. Fight waves of gang members with fists, a chainsaw, a pistol and a shotgun in a pixelated raycast world full of blood and gore. Keyboard and mouse controls, score and combo system.">
-<style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas {
-    display: block; width: 100vw; height: 100vh;
-    object-fit: contain; image-rendering: pixelated; cursor: crosshair;
-  }
-</style>
+<meta name="claude:search" content="A 3D first-person arcade gore shooter in the spirit of classic Doom. Fight waves of gang members in a night-time industrial yard with fists, a chainsaw, a pistol and a shotgun, ripping off heads and limbs. Built with Three.js; keyboard and mouse.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
-<canvas id="c" width="480" height="270"></canvas>
+<canvas id="view"></canvas>
+<canvas id="splat"></canvas>
+<div id="vig"></div>
+<div id="hud" hidden>
+  <div id="tl"><div id="score">0</div><div id="kills">0 kills</div></div>
+  <div id="tr"><div id="wave">Wave 1</div><div id="left">0 left</div><div id="feed"></div></div>
+  <div id="bl"><div class="big" id="hp">100</div><div class="lbl">Health</div><div class="bar"><i id="hpbar"></i></div></div>
+  <div id="br"><div class="big" id="ammo">∞</div><div class="lbl" id="wname">Fists</div><div id="slots"></div></div>
+  <div id="xh"><i></i><i></i><i></i><i></i></div>
+  <div id="killmsg"></div>
+  <div id="hint"></div>
+</div>
+<div id="title">
+  <h1>Kill the<br>Gang</h1>
+  <p id="loading">Loading…</p>
+  <button id="start" hidden>Click to start</button>
+  <ul>
+    <li><b>WASD</b> move · <b>Shift</b> run</li>
+    <li><b>Mouse</b> aim · <b>Click</b> attack</li>
+    <li><b>1</b> fists · <b>2</b> chainsaw · <b>3</b> pistol · <b>4</b> shotgun</li>
+    <li><b>R</b> restart · <b>M</b> mute · <b>Esc</b> free mouse</li>
+  </ul>
+</div>
 <script src="js/audio.js"></script>
-<script src="js/textures.js"></script>
-<script src="js/sprites.js"></script>
 <script src="js/level.js"></script>
-<script src="js/main.js"></script>
+<script type="module" src="js/game.js"></script>
 </body>
 </html>
