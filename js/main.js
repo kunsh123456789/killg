@@ -599,7 +599,7 @@ function drawHud() {
     text(bigMsg.text, W / 2, 70, Math.round(26 * Math.min(1.4, s)), bigMsg.col, 'center');
     if (state === 'dead') text('CLICK OR PRESS R TO RESTART', W / 2, 100, 11, '#ddd', 'center');
   }
-  if (state === 'play' && !locked) text('CLICK TO GRAB MOUSE', W / 2, H - 34, 9, '#888', 'center');
+  if (state === 'play' && !locked) text(noLock ? 'DRAG TO AIM · ARROW KEYS TURN' : 'CLICK TO GRAB MOUSE', W / 2, H - 34, 9, '#888', 'center');
 }
 function drawTitle() {
   ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
@@ -625,16 +625,22 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') AUDIO.toggleMute();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
+let noLock = false; // set when the browser/frame refuses pointer lock
+function grabMouse() {
+  if (noLock || !cv.requestPointerLock) { noLock = true; return; }
+  try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
+}
+document.addEventListener('pointerlockerror', () => { noLock = true; });
 cv.addEventListener('mousedown', e => {
   AUDIO.init();
-  if (state === 'title') { state = 'play'; cv.requestPointerLock?.(); return; }
+  if (state === 'title') { state = 'play'; grabMouse(); return; }
   if (state === 'dead') { restart(); return; }
-  if (!locked) { cv.requestPointerLock?.(); return; }
+  if (!locked && !noLock) { grabMouse(); return; }
   if (e.button === 0) mouseDown = true;
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === cv; if (!locked) mouseDown = false; });
-addEventListener('mousemove', e => { if (locked && state === 'play') player.a += e.movementX * 0.0024; });
+addEventListener('mousemove', e => { if (state === 'play' && (locked || (noLock && e.buttons))) player.a += e.movementX * 0.0024; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
 
