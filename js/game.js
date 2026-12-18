@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildHuman, GORE_GEO } from './humans.js';
 
 const V3 = THREE.Vector3;
 const CELL = 2, WALL_H = 4, EYE = 1.65, P_RAD = 0.35, E_RAD = 0.35;
@@ -180,6 +181,7 @@ for (let y = 0; y < MH; y++) {
     if (ch === 'P') spawn.player = [wx, wz];
     if (ch === 'T') spawn.enemies.push(['thug', wx, wz]);
     if (ch === 'G') spawn.enemies.push(['gunner', wx, wz]);
+    if (ch === 'B') spawn.enemies.push(['brute', wx, wz]);
     if (ch === 'h') spawn.pickups.push(['health', wx, wz]);
     if (ch === 's') spawn.pickups.push(['shells', wx, wz]);
     if (ch === 'b') spawn.pickups.push(['bullets', wx, wz]);
@@ -264,7 +266,7 @@ const staticTargets = [];
 }
 // lights
 scene.add(new THREE.HemisphereLight(0x5a6a90, 0x2a1a12, 1.0));
-const playerLight = new THREE.PointLight(0xffe2c0, 6, 14, 1.4); scene.add(playerLight);
+const playerLight = new THREE.PointLight(0xffe2c0, 3.5, 14, 1.4); scene.add(playerLight);
 const moon = new THREE.DirectionalLight(0x9aaedc, 0.9);
 moon.position.set(MW * CELL / 2 + 25, 45, MH * CELL / 2 - 30);
 moon.target.position.set(MW * CELL / 2, 0, MH * CELL / 2);
@@ -449,33 +451,6 @@ function drawSplats(dt) {
 }
 
 // ============================================================ humans
-const HG = {
-  head: new THREE.SphereGeometry(0.125, 24, 18),
-  hair: new THREE.SphereGeometry(0.132, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-  eye: new THREE.SphereGeometry(0.018, 8, 6),
-  nose: new THREE.ConeGeometry(0.022, 0.05, 6),
-  shades: new THREE.BoxGeometry(0.2, 0.04, 0.03),
-  neck: new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10),
-  torso: new THREE.CapsuleGeometry(0.17, 0.3, 8, 16),
-  pelvis: new THREE.CapsuleGeometry(0.14, 0.08, 6, 12),
-  upperArm: new THREE.CapsuleGeometry(0.058, 0.22, 6, 10),
-  foreArm: new THREE.CapsuleGeometry(0.048, 0.2, 6, 10),
-  hand: new THREE.SphereGeometry(0.052, 10, 8),
-  thigh: new THREE.CapsuleGeometry(0.082, 0.3, 6, 10),
-  shin: new THREE.CapsuleGeometry(0.066, 0.3, 6, 10),
-  shoe: new THREE.BoxGeometry(0.12, 0.08, 0.27),
-  stump: new THREE.SphereGeometry(0.06, 10, 8),
-  bat: new THREE.CylinderGeometry(0.035, 0.02, 0.8, 10),
-  gunBody: new THREE.BoxGeometry(0.04, 0.06, 0.2),
-  gunGrip: new THREE.BoxGeometry(0.035, 0.1, 0.05),
-};
-const SKINS = [0xe0ac85, 0xc68642, 0x8d5524, 0xf1c27d, 0xa86b45, 0xd9a06a];
-const HAIRS = [0x1a1008, 0x3a2010, 0x111111, 0x5a3a1a, 0x777066];
-const SHIRTS = { thug: [0x7a1e1e, 0x2e2e2e, 0x4a5a2a, 0x5a2a5a, 0xb0b0a8], gunner: [0x22325e, 0x5a4a2a, 0x1e1e1e, 0x245a5a] };
-const EYE_MAT = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2 });
-const SHOE_MAT = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.6 });
-const BAT_MAT = new THREE.MeshStandardMaterial({ color: 0x7a5030, roughness: 0.6 });
-const GUN_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.35, metalness: 0.8 });
 const FLASH_TEX = (() => {
   const c = canvas(128), g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.25, 'rgba(255,200,80,.9)'); gr.addColorStop(1, 'rgba(255,80,0,0)');
@@ -493,63 +468,6 @@ function group(parent, x = 0, y = 0, z = 0, part) {
   const g = new THREE.Group(); g.position.set(x, y, z); if (part) g.userData.part = part; parent.add(g); return g;
 }
 
-function buildHuman(e) {
-  const type = e.type;
-  const skin = new THREE.MeshStandardMaterial({ color: pick(SKINS), roughness: 0.65 });
-  const shirt = new THREE.MeshStandardMaterial({ color: pick(SHIRTS[type]), roughness: 0.85 });
-  const pants = new THREE.MeshStandardMaterial({ color: type === 'thug' ? 0x23253a : 0x3a3222, roughness: 0.9 });
-  const hair = new THREE.MeshStandardMaterial({ color: pick(HAIRS), roughness: 0.9 });
-  e.mats = [skin, shirt, pants];
-  e.shirtBase = shirt.color.clone();
-  const root = new THREE.Group(); root.rotation.order = 'YXZ';
-  const hips = group(root, 0, 0.95, 0, 'torso');
-  mesh(HG.pelvis, pants, hips).scale.set(1.15, 1, 0.8);
-  const torso = group(hips, 0, 0, 0, 'torso');
-  mesh(HG.torso, shirt, torso, 0, 0.3, 0).scale.set(1.2, 1, 0.72);
-  const neck = group(torso, 0, 0.6, 0, 'head');
-  mesh(HG.neck, skin, neck, 0, 0.02, 0);
-  const head = mesh(HG.head, skin, neck, 0, 0.14, 0.01); head.scale.set(0.95, 1.08, 1);
-  mesh(HG.hair, hair, neck, 0, 0.165, -0.005).scale.set(0.97, type === 'thug' ? 0.55 : 0.8, 1.02);
-  mesh(HG.nose, skin, neck, 0, 0.13, 0.135).rotation.x = Math.PI / 2;
-  if (type === 'thug') mesh(HG.shades, EYE_MAT, neck, 0, 0.165, 0.112);
-  else { mesh(HG.eye, EYE_MAT, neck, -0.045, 0.165, 0.112); mesh(HG.eye, EYE_MAT, neck, 0.045, 0.165, 0.112); }
-  const arm = (side) => {
-    const sh = group(torso, side * 0.25, 0.5, 0, side < 0 ? 'armL' : 'armR');
-    mesh(HG.upperArm, type === 'thug' ? skin : shirt, sh, 0, -0.16, 0);
-    if (type === 'thug') mesh(HG.upperArm, shirt, sh, 0, -0.06, 0).scale.set(1.15, 0.45, 1.15);
-    const el = group(sh, 0, -0.32, 0);
-    mesh(HG.foreArm, type === 'thug' ? skin : shirt, el, 0, -0.14, 0);
-    const hand = mesh(HG.hand, skin, el, 0, -0.3, 0);
-    return { sh, el, hand };
-  };
-  const L = arm(-1), R = arm(1);
-  const leg = (side) => {
-    const hp = group(hips, side * 0.1, -0.02, 0, side < 0 ? 'legL' : 'legR');
-    mesh(HG.thigh, pants, hp, 0, -0.22, 0);
-    const kn = group(hp, 0, -0.45, 0);
-    mesh(HG.shin, pants, kn, 0, -0.22, 0);
-    mesh(HG.shoe, SHOE_MAT, kn, 0, -0.44, 0.05);
-    return { hp, kn };
-  };
-  const LL = leg(-1), LR = leg(1);
-  // weapon in right hand
-  const wpn = group(R.el, 0, -0.3, 0);
-  if (type === 'thug') { const b = mesh(HG.bat, BAT_MAT, wpn, 0, 0, 0.3); b.rotation.x = Math.PI / 2; }
-  else {
-    mesh(HG.gunBody, GUN_MAT, wpn, 0, 0.0, 0.08); mesh(HG.gunGrip, GUN_MAT, wpn, 0, -0.04, 0.0);
-    const fl = new THREE.Sprite(flashMat()); fl.scale.set(0.5, 0.5, 0.5); fl.position.set(0, 0.01, 0.25); fl.visible = false; wpn.add(fl); e.flashSprite = fl;
-    wpn.rotation.x = -Math.PI / 2;
-  }
-  Object.assign(e, { root, hips, torso, neck, armL: L, armR: R, legL: LL, legR: LR, wpnGroup: wpn });
-  // tag meshes for hit detection
-  root.traverse(o => {
-    if (!o.isMesh && !o.isSprite) return;
-    let p = o; while (p && !p.userData.part) p = p.parent;
-    o.userData.enemy = e; o.userData.part = p ? p.userData.part : 'torso';
-  });
-  return root;
-}
-
 // ============================================================ game state
 let player, enemies = [], pickups = [];
 let state = 'title', wave = 1, kills = 0, score = 0, combo = 0, comboT = 0, waveTimer = 0;
@@ -561,12 +479,22 @@ const WEAPONS = [
   { name: 'Shotgun', key: 'shotgun', ammo: 'shells' },
 ];
 
+const STATS = {
+  thug:   { hp: 60,  limb: [35, 45], speed: [3.8, 4.6] },
+  gunner: { hp: 45,  limb: [30, 40], speed: [2.6, 3.1] },
+  brute:  { hp: 190, limb: [80, 95], speed: [2.9, 3.3] },
+};
 function spawnEnemy(type, x, z, chase) {
-  const e = { type, x, z, hp: type === 'thug' ? 60 : 45, limb: { armL: 35, armR: 35, legL: 45, legR: 45 }, lost: {},
-    state: chase ? 'chase' : 'idle', cd: rnd(0.5, 1.5), pain: 0, atkT: 0, flashT: 0, hitFlash: 0,
+  const st = STATS[type];
+  const e = { type, x, z, hp: st.hp, limb: { armL: st.limb[0], armR: st.limb[0], legL: st.limb[1], legR: st.limb[1] }, lost: {}, wounds: [],
+    state: chase ? 'chase' : 'idle', cd: rnd(0.5, 1.5), pain: 0, painPart: 'torso', atkT: 0, flashT: 0, hitFlash: 0, seed: rnd(0, 100),
     walk: Math.random() * 6, yaw: rnd(0, 7), dead: false, deathT: 0, fallDir: -1, sdir: Math.random() < 0.5 ? 1 : -1, sT: rnd(1, 3),
-    speed: type === 'thug' ? rnd(3.8, 4.6) : rnd(2.6, 3.1) };
+    speed: rnd(st.speed[0], st.speed[1]), mouthOpen: 0 };
   buildHuman(e);
+  if (type === 'gunner') {
+    const fl = new THREE.Sprite(flashMat()); fl.scale.set(0.45, 0.45, 0.45); fl.position.set(0, 0.03, 0.24); fl.visible = false;
+    fl.userData.enemy = e; fl.userData.part = 'armR'; e.wpnGroup.add(fl); e.flashSprite = fl;
+  }
   e.root.position.set(x, 0, z);
   dyn.add(e.root); enemies.push(e);
   return e;
@@ -608,7 +536,7 @@ function startWave() {
   const n = 6 + wave * 2;
   for (let i = 0; i < n && far.length; i++) {
     const [x, z] = far.splice((Math.random() * far.length) | 0, 1)[0];
-    spawnEnemy(Math.random() < 0.55 ? 'thug' : 'gunner', x, z, true);
+    const r = Math.random(); spawnEnemy(r < 0.12 + wave * 0.02 ? 'brute' : r < 0.6 ? 'thug' : 'gunner', x, z, true);
   }
   // remove old corpses beyond a cap
   const corpses = enemies.filter(e => e.dead);
@@ -635,8 +563,17 @@ function impact(h, dir) {
 }
 
 function flashEnemy(e) { e.hitFlash = 0.08; for (const m of e.mats) m.emissive.setRGB(0.5, 0, 0); }
-function bloodyClothes(e, amt) {
-  const shirt = e.mats[1]; shirt.color.lerp(new THREE.Color(0x4a0000), amt);
+function bloodyClothes(e, amt) { e.topMat.color.lerp(new THREE.Color(0x6a0808), amt); }
+function addWound(e, h) {
+  if (!h.obj || !h.obj.parent) return;
+  const w = new THREE.Mesh(GORE_GEO.wound, Math.random() < 0.5 ? BLOOD_MAT : GORE_MATS[0]);
+  const s = rnd(0.018, 0.032) / e.scale; w.scale.set(s, s, s * 0.5);
+  h.obj.parent.add(w); w.position.copy(h.obj.parent.worldToLocal(h.point.clone()));
+  w.lookAt(h.obj.parent.localToWorld(w.position.clone().multiplyScalar(2)));
+  w.userData.enemy = e; w.userData.part = h.part;
+  e.wounds.push(w); if (e.wounds.length > 30) { const o = e.wounds.shift(); o.parent && o.parent.remove(o); }
+  // a little blood runs down from the wound
+  bleeders.push({ obj: w, dir: new V3(0, 0, 1), t: 0.6, rate: 12, force: 0.6 });
 }
 
 // hits: [{part, dmg, point}]
@@ -650,12 +587,14 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     total += h.dmg * mult;
     if (e.limb[h.part] !== undefined) e.limb[h.part] -= h.dmg;
     partCount[h.part] = (partCount[h.part] || 0) + 1;
+    if (weapon === 'pistol' || weapon === 'shotgun' || Math.random() < 0.25) addWound(e, h);
     blood(h.point, dir, weapon === 'saw' ? 10 : 8, rnd(2, 5));
     blood(h.point, dir.clone().negate(), 3, 2);
   }
   e.hp -= total;
   flashEnemy(e); bloodyClothes(e, Math.min(0.25, total / 200));
   const mainPart = Object.entries(partCount).sort((a, b) => b[1] - a[1])[0][0];
+  e.painPart = mainPart; e.mouthOpen = 1;
   if (e.hp <= 0) return killEnemy(e, weapon, mainPart, dir, dist, total);
   // dismember limbs that are shot to pieces
   for (const part of ['armL', 'armR', 'legL', 'legR']) {
@@ -666,8 +605,8 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     }
   }
   if (weapon === 'saw') { e.pain = 0.12; e.atkT = 0; }
-  else if (Math.random() < 0.7) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.35) AUDIO.scream(); }
-  move(e, dir.x * total * 0.006, dir.z * total * 0.006, E_RAD);
+  else if (Math.random() < (e.type === 'brute' ? 0.3 : 0.7)) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.35) AUDIO.scream(); }
+  const kb = e.type === 'brute' ? 0.002 : 0.006; move(e, dir.x * total * kb, dir.z * total * kb, E_RAD);
 }
 
 function pivotOf(e, part) {
@@ -678,14 +617,16 @@ function dismember(e, part, dir, force) {
   if (!obj || e.lost[part] || !obj.parent) return;
   e.lost[part] = true;
   if (part === 'torso') { e.lost.head = e.lost.armL = e.lost.armR = true; }
-  const stump = new THREE.Mesh(HG.stump, BLOOD_MAT); stump.position.copy(obj.position); obj.parent.add(stump);
+  const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(obj.position); obj.parent.add(stump);
+  const bone = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); bone.position.y = 0.04; stump.add(bone);
   const outDir = part === 'head' || part === 'torso' ? new V3(0, 1, 0) : part.startsWith('arm') ? new V3(Math.sign(obj.position.x), 0, 0) : new V3(0, -1, 0);
   bleeders.push({ obj: stump, dir: outDir, t: part === 'head' || part === 'torso' ? 3.5 : 2.5, rate: 70, force: part === 'head' ? 4.5 : 3 });
-  const s2 = new THREE.Mesh(HG.stump, BLOOD_MAT); obj.add(s2);
+  const s2 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); obj.add(s2);
+  const bone2 = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); bone2.position.y = 0.04; s2.add(bone2);
   bleeders.push({ obj: s2, dir: new V3(0, 1, 0), t: 1.2, rate: 25, force: 1.5 });
   const v = new V3(dir.x * force * rnd(0.6, 1.2) + rnd(-1, 1), rnd(2.5, 5), dir.z * force * rnd(0.6, 1.2) + rnd(-1, 1));
   launch(obj, v);
-  if (part.startsWith('arm') && part === 'armR') e.type = 'thug';
+  if (part === 'armR' && e.type === 'gunner') e.type = 'thug';
 }
 
 function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
@@ -694,7 +635,7 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
   score += 100 * combo;
   if (combo > 1) feed(`${combo}x combo +${100 * combo}`);
   e.fallDir = Math.random() < 0.7 ? -1 : 1;
-  const chest = new V3(); e.torso.children[0].getWorldPosition(chest);
+  const chest = new V3(); e.chest.getWorldPosition(chest); chest.y += 0.3;
   const away = dir.clone().setY(0).normalize();
   let msg = null;
   if (weapon === 'saw') {
@@ -713,10 +654,10 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
     msg = pick(['Splattered!', 'Gibbed!', 'Pulped!']);
   } else if (part === 'head' && weapon !== 'fists') {
     AUDIO.gore();
-    const hp = new V3(); e.neck.children[1].getWorldPosition(hp);
+    const hp = new V3(); e.head.getWorldPosition(hp);
     e.neck.visible = false; e.lost.head = true;
     chunk(hp, away, 8, 3); blood(hp, away, 120, 6, 1);
-    const stump = new THREE.Mesh(HG.stump, BLOOD_MAT); stump.position.copy(e.neck.position); e.torso.add(stump);
+    const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(e.neck.position); e.torso.add(stump);
     bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 4, rate: 80, force: 4 });
     msg = pick(['Headshot!', 'Head popped!', 'Brains out!']);
   } else if (weapon === 'fists') {
@@ -752,7 +693,7 @@ function damagePlayer(d) {
 function meleeTarget(range) {
   for (const [sx, sy] of [[0, 0], [0.08, 0], [-0.08, 0], [0, -0.1], [0, 0.08]]) {
     const dir = camDir(sx, sy), h = shoot(dir, range);
-    if (h && h.object.userData.enemy) return { e: h.object.userData.enemy, part: h.object.userData.part, point: h.point, dir };
+    if (h && h.object.userData.enemy) return { e: h.object.userData.enemy, part: h.object.userData.part, point: h.point, dir, obj: h.object };
   }
   const fwd = new V3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   let best = null, bd = range + 0.3;
@@ -762,7 +703,7 @@ function meleeTarget(range) {
     if (d < bd && v.normalize().dot(fwd) > 0.7) { best = e; bd = d; }
   }
   if (!best) return null;
-  const point = new V3(); best.torso.children[0].getWorldPosition(point);
+  const point = new V3(); best.chest.getWorldPosition(point); point.y += 0.3;
   return { e: best, part: 'torso', point, dir: point.clone().sub(camera.position).normalize() };
 }
 
@@ -901,7 +842,7 @@ function updateWeapon(dt) {
         p.sawTick = 0.07;
         const h = meleeTarget(2.1);
         if (h) {
-          damageEnemy(h.e, [{ part: h.part, dmg: rnd(8, 12), point: h.point }], 'saw', h.dir, 1.5);
+          damageEnemy(h.e, [{ part: h.part, dmg: rnd(8, 12), point: h.point, obj: h.obj }], 'saw', h.dir, 1.5);
           p.sawHit = 0.15; p.blood = Math.min(1, p.blood + 0.05); shake = Math.max(shake, 0.25);
           if (Math.random() < 0.3) screenSplat(1);
           if (!h.e.dead) move(p, (h.e.x - p.x) * 0.02, (h.e.z - p.z) * 0.02, P_RAD);
@@ -917,7 +858,7 @@ function updateWeapon(dt) {
     p.cd = 0.38; p.animT = 0; p.punchSide ^= 1;
     const h = meleeTarget(2.0);
     if (h) {
-      damageEnemy(h.e, [{ part: h.part, dmg: rnd(20, 30), point: h.point }], 'fists', h.dir, 1.5);
+      damageEnemy(h.e, [{ part: h.part, dmg: rnd(20, 30), point: h.point, obj: h.obj }], 'fists', h.dir, 1.5);
       p.blood = Math.min(1, p.blood + 0.12); shake = Math.max(shake, 0.2); AUDIO.punch(true);
       if (!h.e.dead) move(h.e, h.dir.x * 0.25, h.dir.z * 0.25, E_RAD);
     } else AUDIO.punch(false);
@@ -925,7 +866,7 @@ function updateWeapon(dt) {
     if (p.ammo.bullets <= 0) { p.cd = 0.3; AUDIO.swing(); return; }
     p.ammo.bullets--; p.cd = 0.24; p.animT = 0; kick = 0.02; muzzle(); AUDIO.pistol();
     const dir = camDir(rnd(-0.008, 0.008), rnd(-0.008, 0.008)), h = shoot(dir, 80);
-    if (h && h.object.userData.enemy) damageEnemy(h.object.userData.enemy, [{ part: h.object.userData.part, dmg: rnd(20, 28), point: h.point }], 'pistol', dir, h.distance);
+    if (h && h.object.userData.enemy) damageEnemy(h.object.userData.enemy, [{ part: h.object.userData.part, dmg: rnd(20, 28), point: h.point, obj: h.object }], 'pistol', dir, h.distance);
     else if (h) impact(h, dir);
   } else if (w.key === 'shotgun') {
     if (p.ammo.shells <= 0) { p.cd = 0.3; AUDIO.swing(); return; }
@@ -936,7 +877,7 @@ function updateWeapon(dt) {
       const dir = camDir(rnd(-0.075, 0.075), rnd(-0.06, 0.06)), h = shoot(dir, 50);
       if (!h) continue;
       const e = h.object.userData.enemy;
-      if (e) { if (!per.has(e)) per.set(e, { hits: [], dir, d: h.distance }); per.get(e).hits.push({ part: h.object.userData.part, dmg: rnd(11, 16), point: h.point }); }
+      if (e) { if (!per.has(e)) per.set(e, { hits: [], dir, d: h.distance }); per.get(e).hits.push({ part: h.object.userData.part, dmg: rnd(11, 16), point: h.point, obj: h.object }); }
       else impact(h, dir);
     }
     for (const [e, r] of per) damageEnemy(e, r.hits, 'shotgun', r.dir, r.d);
@@ -1043,7 +984,7 @@ function updateEnemies(dt) {
     if (e.atkT > 0) {
       e.atkT -= dt;
       if (e.atkT <= 0) {
-        if (e.type === 'thug') { if (dist < 2.1) { damagePlayer(rnd(9, 15)); AUDIO.punch(true); } else AUDIO.swing(); }
+        if (e.type !== 'gunner') { if (dist < 2.2) { damagePlayer(e.type === 'brute' ? rnd(20, 30) : rnd(9, 15)); AUDIO.punch(true); if (e.type === 'brute') shake = Math.max(shake, 0.5); } else AUDIO.swing(); }
         else {
           e.flashT = 0.07; AUDIO.enemyGun();
           const from = new V3(); e.wpnGroup.getWorldPosition(from);
@@ -1056,7 +997,7 @@ function updateEnemies(dt) {
       animate(e, dt, 0);
       continue;
     }
-    if (e.type === 'thug' && dist < 1.7 && e.cd <= 0) { e.atkT = 0.45; e.atkDur = 0.45; e.cd = 1.1; AUDIO.swing(); animate(e, dt, 0); continue; }
+    if (e.type !== 'gunner' && dist < 1.8 && e.cd <= 0) { const w = e.type === 'brute' ? 0.7 : 0.45; e.atkT = w; e.atkDur = w; e.cd = e.type === 'brute' ? 1.6 : 1.1; e.mouthOpen = 1; if (e.type === 'brute') AUDIO.alert(); AUDIO.swing(); animate(e, dt, 0); continue; }
     if (e.type === 'gunner' && sees && dist < 24 && e.cd <= 0 && Math.random() < dt * 1.6) { e.atkT = 0.5; e.atkDur = 0.5; e.cd = rnd(1, 2); animate(e, dt, 0); continue; }
     let vx, vz;
     if (sees) {
@@ -1064,7 +1005,7 @@ function updateEnemies(dt) {
       const nx = dx / dist, nz = dz / dist, str = e.type === 'gunner' ? 1.0 : 0.25;
       vx = nx - nz * e.sdir * str; vz = nz + nx * e.sdir * str;
       if (e.type === 'gunner' && dist < 6) { vx = -nx - nz * e.sdir; vz = -nz + nx * e.sdir; }
-      if (e.type === 'thug' && dist < 1.4) vx = vz = 0;
+      if (e.type !== 'gunner' && dist < 1.4) vx = vz = 0;
     } else [vx, vz] = steer(e);
     const vl = Math.hypot(vx, vz);
     let spd = 0;
@@ -1088,34 +1029,65 @@ function updateEnemies(dt) {
 }
 
 function animate(e, dt, speed) {
-  e.walk += dt * speed * 2.2;
-  const amt = Math.min(1, speed / 3), s = Math.sin(e.walk), c = Math.cos(e.walk);
-  e.legL.hp.rotation.x = -s * 0.7 * amt; e.legR.hp.rotation.x = s * 0.7 * amt;
-  e.legL.kn.rotation.x = Math.max(0, s) * 1.1 * amt; e.legR.kn.rotation.x = Math.max(0, -s) * 1.1 * amt;
-  e.hips.position.y = 0.95 + Math.abs(c) * 0.04 * amt;
-  e.torso.rotation.set(0.12 * amt, s * 0.12 * amt, 0);
-  e.armL.sh.rotation.set(s * 0.6 * amt, 0, -0.08); e.armR.sh.rotation.set(-s * 0.6 * amt, 0, 0.08);
-  e.armL.el.rotation.x = -0.4 - 0.3 * amt; e.armR.el.rotation.x = -0.4 - 0.3 * amt;
-  if (e.type === 'gunner' && !e.lost.armR) { e.armR.sh.rotation.x = -0.4; e.armR.el.rotation.x = -0.9; }
+  const L = e.lost;
+  e.walk += dt * speed * 2.1 / e.scale;
+  const amt = Math.min(1, speed / 3), run = e.type === 'thug' ? amt : amt * 0.5;
+  const s = Math.sin(e.walk), c = Math.cos(e.walk), t = performance.now() / 1000 + e.seed;
+  const breathe = Math.sin(t * 2.2) * (1 - amt);
+  e.mouthOpen = Math.max(0, e.mouthOpen - dt * 2);
+  if (e.mouth) e.mouth.scale.y = 0.15 + e.mouthOpen * 1.1;
+  if (!L.legL) { e.legL.hp.rotation.set(-s * 0.75 * amt - 0.1 * run, 0, 0); e.legL.kn.rotation.x = (Math.max(0, s) * 1.2 + 0.15) * amt + 0.05; }
+  if (!L.legR) { e.legR.hp.rotation.set(s * 0.75 * amt - 0.1 * run, 0, 0); e.legR.kn.rotation.x = (Math.max(0, -s) * 1.2 + 0.15) * amt + 0.05; }
+  e.hips.position.y = 0.95 - 0.04 * run + Math.abs(c) * 0.05 * amt;
+  e.hips.rotation.set(0, s * 0.12 * amt, c * 0.03 * amt);
+  if (!L.torso) {
+    e.torso.rotation.set(0.2 * run + 0.02 * breathe, -s * 0.2 * amt, 0);
+    e.chest.scale.y = 1 + breathe * 0.012;
+  }
+  const swing = 0.7 * amt;
+  if (!L.armL) { e.armL.sh.rotation.set(s * swing, 0, -0.12 - 0.04 * breathe); e.armL.el.rotation.x = -0.25 - 0.9 * run; }
+  if (!L.armR) { e.armR.sh.rotation.set(-s * swing, 0, 0.12 + 0.04 * breathe); e.armR.el.rotation.x = -0.25 - 0.9 * run; }
+  if (e.type === 'gunner' && !L.armR) { e.armR.sh.rotation.x = -0.35; e.armR.el.rotation.x = -1.0; }
+  if (e.type === 'brute' && !L.armR) { e.armR.el.rotation.x = -0.6 - 0.5 * run; }
+  if (!L.head) e.neck.rotation.set(-0.12 * run + Math.sin(t * 1.3) * 0.03, Math.sin(t * 0.7) * 0.15 * (1 - amt), 0);
   if (e.atkT > 0) {
     const k = 1 - e.atkT / e.atkDur;
-    if (e.type === 'thug') {
-      if (k < 0.65) { const w = k / 0.65; e.armR.sh.rotation.set(-2.8 * w, 0, 0.3 * w); e.armR.el.rotation.x = -1.2 * w; e.torso.rotation.y = 0.4 * w; }
-      else { const w = (k - 0.65) / 0.35; e.armR.sh.rotation.set(-2.8 + 2.4 * w, 0, 0.3 - 0.6 * w); e.armR.el.rotation.x = -1.2 + 1.0 * w; e.torso.rotation.y = 0.4 - 0.9 * w; e.torso.rotation.x = 0.3 * w; }
-    } else { e.armR.sh.rotation.set(-Math.PI / 2, 0, 0); e.armR.el.rotation.x = 0; e.wpnGroup.rotation.x = -Math.PI / 2; }
-  } else if (e.flashT > 0) { e.armR.sh.rotation.set(-Math.PI / 2 - 0.25, 0, 0); e.armR.el.rotation.x = 0; }
-  if (e.pain > 0) { e.torso.rotation.x = -0.35; e.armL.sh.rotation.x = -0.5; e.armR.sh.rotation.x = -0.5; e.neck.rotation.x = -0.3; }
-  else e.neck.rotation.x = 0;
+    if (e.type !== 'gunner') {
+      const lift = e.type === 'brute' ? -3.0 : -2.7;
+      if (!L.armR) {
+        if (k < 0.65) { const w = k / 0.65; e.armR.sh.rotation.set(lift * w, 0, 0.35 * w); e.armR.el.rotation.x = -1.3 * w; }
+        else { const w = (k - 0.65) / 0.35; e.armR.sh.rotation.set(lift + (2.4 - lift * 0.1) * w, 0, 0.35 - 0.7 * w); e.armR.el.rotation.x = -1.3 + 1.1 * w; }
+      }
+      if (!L.torso) {
+        if (k < 0.65) e.torso.rotation.set(-0.15 * k, 0.45 * k / 0.65, 0);
+        else { const w = (k - 0.65) / 0.35; e.torso.rotation.set(0.35 * w, 0.45 - 1.0 * w, 0); }
+      }
+    } else if (!L.armR) { e.armR.sh.rotation.set(-Math.PI / 2, 0, 0); e.armR.el.rotation.x = 0; }
+  } else if (e.flashT > 0 && !L.armR) { e.armR.sh.rotation.set(-Math.PI / 2 - 0.3, 0, 0); e.armR.el.rotation.x = 0; }
+  if (e.pain > 0) {
+    const p = e.painPart;
+    if (p === 'head' && !L.head) e.neck.rotation.x = -0.7;
+    else if (p.startsWith('arm') && !L[p]) e[p].sh.rotation.set(-1.4, 0, p === 'armL' ? -0.6 : 0.6);
+    else if (p.startsWith('leg') && !L[p]) { e[p].kn.rotation.x = 0.9; e.hips.position.y -= 0.08; }
+    else if (!L.torso) { e.torso.rotation.x = -0.4; }
+    if (!L.armL && p !== 'armL') e.armL.sh.rotation.x = -0.6;
+  }
 }
 function animateDeath(e, dt) {
   e.deathT += dt;
-  const k = Math.min(1, e.deathT / 0.55), ease = k * k;
-  e.root.rotation.x = e.fallDir * ease * Math.PI / 2 * 0.97;
-  e.root.position.y = 0.14 * ease;
-  if (e.deathT < 0.6) {
-    e.legL.kn.rotation.x = 0.4 * ease; e.legR.kn.rotation.x = 0.7 * ease;
-    e.armL.sh.rotation.z = -1.2 * ease; e.armR.sh.rotation.z = 1.2 * ease;
-    e.armL.el.rotation.x = -0.3; e.armR.el.rotation.x = -0.3;
+  const L = e.lost, buckle = Math.min(1, e.deathT / 0.25);
+  const k = Math.max(0, Math.min(1, (e.deathT - 0.12) / 0.55)), ease = k * k;
+  e.root.rotation.x = e.fallDir * ease * Math.PI / 2 * 0.96;
+  e.root.position.y = 0.13 * ease;
+  if (e.deathT < 0.75) {
+    e.hips.position.y = 0.95 - 0.18 * buckle * (1 - ease);
+    if (!L.legL) { e.legL.hp.rotation.x = -0.5 * buckle * (1 - ease) + 0.1; e.legL.kn.rotation.x = 1.1 * buckle * (1 - ease * 0.7); }
+    if (!L.legR) { e.legR.hp.rotation.x = -0.3 * buckle * (1 - ease); e.legR.kn.rotation.x = 0.8 * buckle * (1 - ease * 0.5); }
+    if (!L.armL) { e.armL.sh.rotation.set(-0.8 * buckle, 0, -1.3 * ease); e.armL.el.rotation.x = -0.5; }
+    if (!L.armR) { e.armR.sh.rotation.set(-0.6 * buckle, 0, 1.3 * ease); e.armR.el.rotation.x = -0.4; }
+    if (!L.head) e.neck.rotation.x = e.fallDir * 0.5 * ease;
+    if (!L.torso) e.torso.rotation.set(e.fallDir * -0.2 * buckle, 0, 0);
+    if (e.mouth) e.mouth.scale.y = 1.2;
     if (k >= 1 && !e.thud) { e.thud = true; AUDIO.splat(); }
   }
 }
@@ -1215,7 +1187,7 @@ function frame() {
   camera.position.set(p.x + rnd(-1, 1) * shake * 0.15, eye + rnd(-1, 1) * shake * 0.15, p.z + rnd(-1, 1) * shake * 0.15);
   camera.rotation.set(p.pitch + kick * 3, p.yaw, p.dead ? 0.5 : Math.sin(p.bobT * 0.5) * 0.006 * p.moving);
   flashLight.position.copy(camera.position).add(camDir().multiplyScalar(1.2));
-  playerLight.position.set(p.x, 2.4, p.z);
+  playerLight.position.set(p.x, 3.2, p.z);
   updateViewmodel(dt);
   vm.visible = !p.dead;
   composer.render();
@@ -1227,4 +1199,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { keys, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
+window.__game = { keys, spawnEnemy, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };

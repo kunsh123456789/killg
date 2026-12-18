@@ -1,7 +1,7 @@
 'use strict';
 // Test world, one character per 2x2 m cell.
 // Walls: # brick, % concrete, = corrugated metal, & blood tile, F flesh. C crate stack.
-// P player start, T thug (bat), G gunner (pistol), h health, s shells, b bullets.
+// P player start, T thug (bat), G gunner (pistol), B brute (machete), h health, s shells, b bullets.
 // L street lamp, R red emergency light (max ~10 lights total).
 const LEVEL = [
   '################################',
@@ -21,7 +21,7 @@ const LEVEL = [
   '#....L.........&...R....&......#',
   '#....T.........&...FF...&...L..#',
   '#..##....##....&...FF...&..h...#',
-  '#..##....##....&..T..R..&......#',
+  '#..##....##....&..T..R..&..B...#',
   '#..............&&&&..&&&&......#',
   '#.....G...C..........s.....T...#',
   '#=====....===......====....====#',
