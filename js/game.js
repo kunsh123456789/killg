@@ -822,7 +822,7 @@ function finishLevel() {
   const t = `${Math.floor(runTime / 60)}:${String(Math.floor(runTime % 60)).padStart(2, '0')}`;
   $('doneStats').innerHTML = `<div><b>${kills}</b> / ${total}<span>kills</span></div><div><b>${t}</b><span>time</span></div><div><b>${score.toLocaleString()}</b><span>score</span></div>` +
     (bonus ? '<p>Massacre bonus +5,000</p>' : '');
-  $('hud').hidden = true; backStack = []; showScreen('done', false);
+  $('done').hidden = false; $('hud').hidden = true;
   document.exitPointerLock?.(); AUDIO.saw(false, false); AUDIO.wave();
 }
 
@@ -1418,78 +1418,30 @@ function feed(text) {
   setTimeout(() => d.remove(), 1600);
 }
 
-// ============================================================ input & menus
-const menusEl = $('menus'), SKULL = $('skullTpl').innerHTML;
-let lockFails = 0, sens = 5, screen = 'title', backStack = [], items = [], sel = 0;
-try { sens = clamp(+localStorage.getItem('ktg.sens') || 5, 1, 10); } catch {}
+// ============================================================ input
+const titleEl = $('title');
 function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
-  const fail = () => { if (++lockFails >= 3) noLock = true; };
-  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(fail); } catch { fail(); }
+  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
 }
-function showScreen(id, push = true, at = 0) {
-  if (push && screen && !menusEl.hidden) backStack.push([screen, sel]);
-  for (const sc of menusEl.querySelectorAll('.screen')) sc.hidden = sc.id !== id;
-  screen = id; menusEl.hidden = false; menusEl.classList.toggle('over', state !== 'title');
-  items = [...$(id).querySelectorAll('.item')]; sel = Math.min(at, items.length - 1); markSel();
-}
-function markSel() {
-  items.forEach((it, i) => {
-    it.classList.toggle('sel', i === sel);
-    for (const n of it.querySelectorAll(':scope > .skull')) n.remove();
-    if (i === sel && it.tagName === 'LI') it.insertAdjacentHTML('afterbegin', SKULL.replace('class="skull"', 'class="skull l"') + SKULL.replace('class="skull"', 'class="skull r"'));
-  });
-}
-function moveSel(d) { if (!items.length) return; sel = (sel + d + items.length) % items.length; markSel(); AUDIO.init(); AUDIO.punch?.(); }
-function back() {
-  if (backStack.length) { const [id, at] = backStack.pop(); showScreen(id, false, at); }
-  else if (state === 'paused') resume();
-}
-function hideMenus() { menusEl.hidden = true; backStack = []; }
 function startGame() {
   AUDIO.init();
-  if (state === 'title' || state === 'paused') state = 'play';
-  hideMenus(); $('hud').hidden = false; lastHud = '';
+  if (state === 'title' || state === 'paused') { state = 'play'; titleEl.hidden = true; $('hud').hidden = false; }
   grabMouse();
 }
-function pause() {
-  if (state !== 'play') return;
-  state = 'paused'; mouseDown = false; for (const k in keys) keys[k] = false; AUDIO.saw(false, false);
-  $('hud').hidden = true; backStack = []; showScreen('pause', false);
-}
-function resume() { state = 'paused'; startGame(); }
-function quitToTitle() {
-  reset(); state = 'title'; $('hud').hidden = true; hud.killmsg.classList.remove('show');
-  if (locked) document.exitPointerLock?.();
-  backStack = []; showScreen('title', false);
-}
-function setOpt(act, d = 1) {
-  if (act === 'sound') { const m = AUDIO.toggleMute(); $('optSound').textContent = m ? 'Off' : 'On'; }
-  if (act === 'sens') { sens = (sens - 1 + d + 10) % 10 + 1; $('optSens').textContent = sens; try { localStorage.setItem('ktg.sens', sens); } catch {} }
-}
-function activate(act) {
-  AUDIO.init();
-  if (act === 'campaign') showScreen('disclaim');
-  else if (act === 'controls' || act === 'options') showScreen(act);
-  else if (act === 'enter') startGame();
-  else if (act === 'back') back();
-  else if (act === 'sound' || act === 'sens') setOpt(act);
-  else if (act === 'resume') resume();
-  else if (act === 'restart' || act === 'again') { restart(); startGame(); }
-  else if (act === 'quit') quitToTitle();
-}
-menusEl.addEventListener('click', e => { const it = e.target.closest('.item'); if (it && !it.closest('[hidden]')) activate(it.dataset.act); });
-menusEl.addEventListener('mouseover', e => { const it = e.target.closest('.item'); const i = items.indexOf(it); if (i >= 0 && i !== sel) { sel = i; markSel(); } });
-$('optSens').textContent = sens;
-document.addEventListener('pointerlockerror', () => { if (++lockFails >= 3) noLock = true; });
+function showDisclaimer() { AUDIO.init(); $('intro').hidden = true; $('disclaim').hidden = false; $('enter').focus(); }
+$('start').addEventListener('click', showDisclaimer);
+$('enter').addEventListener('click', startGame);
+$('again').addEventListener('click', () => { restart(); grabMouse(); });
+document.addEventListener('pointerlockerror', () => { noLock = true; });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
-  if (locked) lockFails = 0;
-  if (!locked) { mouseDown = false; if (state === 'play') pause(); }
+  if (!locked) mouseDown = false;
 });
 renderer.domElement.addEventListener('mousedown', e => {
   AUDIO.init();
   if (state === 'dead') { restart(); return; }
+  if (state === 'done') return;
   if (state !== 'play') return;
   if (!locked && !noLock) { grabMouse(); return; }
   if (e.button === 0) mouseDown = true;
@@ -1497,90 +1449,26 @@ renderer.domElement.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
 addEventListener('mousemove', e => {
   if (state !== 'play' || !(locked || (noLock && e.buttons))) return;
-  const k = 0.0022 * sens / 5;
-  player.yaw -= e.movementX * k; player.pitch = clamp(player.pitch - e.movementY * k, -1.4, 1.4);
+  player.yaw -= e.movementX * 0.0022; player.pitch = clamp(player.pitch - e.movementY * 0.0022, -1.4, 1.4);
   player.swayX += e.movementX * 0.01; player.swayY += e.movementY * 0.01;
   player.swayX = clamp(player.swayX, -1, 1); player.swayY = clamp(player.swayY, -1, 1);
 });
 addEventListener('keydown', e => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (!menusEl.hidden) {
-    if (e.repeat && (e.code === 'Enter' || e.code === 'Space')) return;
-    const it = items[sel], act = it?.dataset.act;
-    if (e.code === 'ArrowUp') moveSel(-1);
-    else if (e.code === 'ArrowDown') moveSel(1);
-    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { const d = e.code === 'ArrowLeft' ? -1 : 1; if (act === 'sens') setOpt('sens', d); else if (act === 'sound') setOpt('sound'); else moveSel(d); }
-    else if (e.code === 'Enter' || e.code === 'Space') { if (it) activate(act); }
-    else if (e.code === 'Escape' || e.code === 'Backspace') back();
-    else if (e.code === 'KeyM') { setOpt('sound'); }
-    return;
-  }
   keys[e.code] = true;
-  if (e.code === 'Escape' && state === 'play' && !locked) { pause(); return; }
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space') && !$('start').hidden) { e.preventDefault(); if ($('disclaim').hidden) showDisclaimer(); else startGame(); return; }
   if (e.code.startsWith('Digit') && state === 'play') { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
-  if (e.code === 'KeyR' && (state === 'play' || state === 'dead')) restart();
-  if (e.code === 'KeyM') { const m = AUDIO.toggleMute(); $('optSound').textContent = m ? 'Off' : 'On'; }
+  if (e.code === 'KeyR' && (state === 'play' || state === 'dead' || state === 'done')) restart();
+  if (e.code === 'KeyM') AUDIO.toggleMute();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
-function restart() { reset(); state = 'play'; hideMenus(); $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
-
-// embers rising behind the menus
-{
-  const cv = $('embers'), cx = cv.getContext('2d'), E = [];
-  const tick = () => {
-    if (!menusEl.hidden) {
-      if (cv.width !== innerWidth) { cv.width = innerWidth; cv.height = innerHeight; }
-      cx.clearRect(0, 0, cv.width, cv.height);
-      if (E.length < 90) E.push({ x: Math.random() * cv.width, y: cv.height + 10, v: rnd(30, 110), w: rnd(0, 6), s: rnd(1, 3.2), l: rnd(3, 8) });
-      cx.globalCompositeOperation = 'lighter';
-      for (let i = E.length - 1; i >= 0; i--) {
-        const p = E[i]; p.y -= p.v / 60; p.w += 0.03; p.x += Math.sin(p.w) * 0.6; p.l -= 1 / 60;
-        if (p.l <= 0 || p.y < -10) { E.splice(i, 1); continue; }
-        cx.globalAlpha = Math.min(1, p.l / 2) * 0.8; cx.fillStyle = p.s > 2.4 ? '#ffb347' : '#ff4a1a';
-        cx.beginPath(); cx.arc(p.x, p.y, p.s, 0, 7); cx.fill();
-      }
-      cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
-// card pictures, rendered from the real level
-function makeThumbs() {
-  const out = document.createElement('canvas'); out.width = 640; out.height = 328;
-  const oc = out.getContext('2d');
-  const shot = (px, pz, tx, ty, tz, wpn) => {
-    player.x = px; player.z = pz; assignLights();
-    moon.position.set(px + 25, 45, pz - 30); moon.target.position.set(px, 0, pz);
-    camera.position.set(px, EYE, pz); camera.lookAt(tx, ty, tz);
-    vm.visible = wpn !== undefined; if (wpn !== undefined) { showWeapon(wpn); updateViewmodel(0.016); }
-    composer.render();
-    const c = renderer.domElement, ar = out.width / out.height, sw = Math.min(c.width, c.height * ar), sh = sw / ar;
-    oc.drawImage(c, (c.width - sw) / 2, (c.height - sh) / 2, sw, sh, 0, 0, out.width, out.height);
-    return out.toDataURL('image/jpeg', 0.82);
-  };
-  const view = (e, d, wpn) => {
-    for (let k = 0; k < 8; k++) {
-      const a = e.yaw + k * Math.PI / 4, x = e.x + Math.sin(a) * d, z = e.z + Math.cos(a) * d;
-      if (free(x, z, 0.4) && los(x, z, e.x, e.z)) { e.yaw = Math.atan2(x - e.x, z - e.z); e.root.rotation.y = e.yaw; animate(e, 0.016, 0); return shot(x, z, e.x, 1.25, e.z, wpn); }
-    }
-    return null;
-  };
-  try {
-    const brute = enemies.find(e => e.type === 'brute'), thug = enemies.find(e => e.type === 'thug'), gun = enemies.find(e => e.type === 'gunner');
-    const urls = [brute && view(brute, 2.6), thug && view(thug, 2.4), gun && view(gun, 3)];
-    urls.forEach((u, i) => { if (u) $('thumb' + i).style.backgroundImage = `url(${u})`; });
-  } catch (err) { console.warn('thumbs', err); }
-  vm.visible = true; showWeapon(0);
-}
+function restart() { reset(); state = 'play'; $('done').hidden = true; $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
 
 // ============================================================ loop
 reset();
-makeThumbs(); reset();
-$('loading').hidden = true; $('cards').hidden = false; showScreen('title', false);
+$('loading').hidden = true; $('start').hidden = false;
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());

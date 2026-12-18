@@ -2,7 +2,7 @@
 
 *You have been selected as an Avagad. Hunt. Kill. Destroy.*
 
-3D first-person arcade gore shooter built with Three.js. The menus are a hellish red with a metal logo; the game itself is graded black, white and red. No build step; every texture, model and sound is generated in code.
+3D first-person arcade gore shooter built with Three.js, styled in black, white and sharp red. No build step; every texture, model and sound is generated in code.
 
 > **Disclaimer.** "The Gaddis" are a fictional gang named after a game made by the developer's friends. The name does not refer to, depict or represent the Gaddi people of Himachal Pradesh, anyone with the surname Gaddi, or any real ethnic, religious, cultural or social group. The game does not endorse harm or violence toward any real person or community. The game shows this notice before play starts.
 
@@ -23,7 +23,7 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | Left click / Space | attack |
 | 1–4 / wheel | fists · chainsaw · pistol · shotgun |
 | R | restart |
-| Esc | pause menu |
+| Esc | free the mouse |
 | M | mute |
 
 ## Level
@@ -33,8 +33,7 @@ One large night-time district (96 × 80 m): a start yard, a roofed metal warehou
 - Reach the exit pad to finish. Score adds a time bonus and a massacre bonus for killing everyone.
 
 ## Look
-- Menus: smoky red backdrop with rock silhouettes and rising embers, a distressed metal logo, a row of cards whose pictures are rendered from the real level, and red text menus with a skull cursor (pause, options, controls, results). Arrow keys or the mouse to move, Enter to choose, Esc to go back.
-- In game: a post-process grade turns the scene black and white and keeps only strong reds (blood, red lights, the exit beam), plus film grain and a vignette.
+A post-process grade turns the whole scene black and white and keeps only strong reds (blood, red lights, the exit beam), plus film grain and a vignette. The interface uses a Swiss, Helvetica-style layout.
 
 ## Enemies
 Every Gaddi is generated: unique painted face (eyes, brows, stubble/beard, scars, face tattoos), build and height, outfit (printed tees, tanks, hoodies, leather jackets; jeans, cargos, track pants), and accessories (beanies, caps, bandanas, shades, gold chains, watches, tattoos).
