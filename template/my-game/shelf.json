@@ -1,0 +1,10 @@
+{
+  "title": "My Game",
+  "author": "Your Name",
+  "description": "One or two sentences about the game.",
+  "tags": ["puzzle", "2D"],
+  "controls": "Arrow keys",
+  "mature": false,
+  "color": "#3a7bff",
+  "added": "2026-12-18"
+}

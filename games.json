@@ -1,0 +1,22 @@
+{
+  "games": [
+    {
+      "slug": "kill-the-gaddis",
+      "title": "Kill the Gaddis",
+      "author": "Kunsh",
+      "description": "3D first-person arcade gore shooter in black, white and red. Hunt a fictional gang through a night-time industrial district with fists, a chainsaw, a pistol and a shotgun.",
+      "tags": [
+        "shooter",
+        "3D",
+        "action"
+      ],
+      "url": "/games/kill-the-gaddis/",
+      "external": false,
+      "cover": null,
+      "controls": "WASD + mouse",
+      "mature": true,
+      "color": "#ff1a1a",
+      "added": "2026-12-18"
+    }
+  ]
+}
