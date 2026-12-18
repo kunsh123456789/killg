@@ -1,9 +1,12 @@
-// KILL THE GANG: 3D arcade gore shooter (Three.js).
+// KILL THE GADDIS: 3D arcade gore shooter (Three.js).
+// The Gaddis are a fictional faction from a friend's game. They do not refer to
+// the Gaddi people of Himachal Pradesh or any real community.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildHuman, GORE_GEO } from './humans.js';
@@ -45,6 +48,26 @@ composer.addPass(vmPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.5, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// black / white / sharp red grade: everything goes monochrome except strong reds
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      l = smoothstep(0.02, 0.95, l); l = l * l * (3.0 - 2.0 * l) * 0.35 + l * 0.65;
+      float m = max(c.g, c.b);
+      float redness = smoothstep(0.5, 0.78, (c.r - m) / max(c.r, 1e-3)) * smoothstep(0.03, 0.12, c.r);
+      vec3 red = vec3(min(1.0, c.r * 1.35 + 0.04), c.r * 0.04, c.r * 0.07);
+      vec3 o = mix(vec3(l), red, redness);
+      o += (h(vUv * 900.0 + time) - 0.5) * 0.045;
+      vec2 d = vUv - 0.5; o *= 1.0 - dot(d, d) * 0.9;
+      gl_FragColor = vec4(o, 1.0);
+    }`,
+});
+composer.addPass(grade);
 
 const splatCv = $('splat'), sctx = splatCv.getContext('2d');
 function resize() {
@@ -162,17 +185,19 @@ const GORE_MATS = [0x7a0a0a, 0xa02626, 0xc46a6a, 0x4a0000].map(c => new THREE.Me
 const BONE_MAT = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.5 });
 
 // ============================================================ world
-const rows = LEVEL.map(r => r.padEnd(32, '#').slice(0, 32));
-const MH = rows.length, MW = 32;
-const grid = [];             // 0 open, 1-5 wall types, 9 crate
+const MW = LEVEL[0].length, MH = LEVEL.length;
+const rows = LEVEL.map(r => r.padEnd(MW, '#').slice(0, MW));
+const grid = [];             // 0 open, 1-5 wall types, 9 crate, 10 door
+const doors = [], doorIdx = new Int16Array(MW * MH).fill(-1);
 const WALL_CH = { '#': 1, '%': 2, '=': 3, '&': 4, F: 5 };
-const spawn = { player: null, enemies: [], pickups: [], lamps: [], reds: [] };
+const spawn = { player: null, exit: null, enemies: [], pickups: [], lamps: [], reds: [] };
 const openCells = [];
 for (let y = 0; y < MH; y++) {
   grid.push([]);
   for (let x = 0; x < MW; x++) {
     const ch = rows[y][x];
     let w = WALL_CH[ch] || (ch === 'C' ? 9 : 0);
+    if (ch === 'D' || ch === 'u' || ch === 'r') { w = 10; doorIdx[x + y * MW] = doors.length; doors.push({ cx: x, cz: y, lock: ch === 'u' ? 'blue' : ch === 'r' ? 'red' : null }); }
     if (!w && (x === 0 || y === 0 || x === MW - 1 || y === MH - 1)) w = 1;
     grid[y].push(w);
     if (w) continue;
@@ -187,14 +212,28 @@ for (let y = 0; y < MH; y++) {
     if (ch === 'b') spawn.pickups.push(['bullets', wx, wz]);
     if (ch === 'L') spawn.lamps.push([wx, wz]);
     if (ch === 'R') spawn.reds.push([wx, wz]);
+    if (ch === 'Y') spawn.pickups.push(['keyBlue', wx, wz]);
+    if (ch === 'K') spawn.pickups.push(['keyRed', wx, wz]);
+    if (ch === 'X') spawn.exit = [wx, wz];
   }
 }
 const poles = []; // circular obstacles [x, z, r]
 function blocked(x, z) {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   if (cx < 0 || cz < 0 || cx >= MW || cz >= MH) return true;
-  return grid[cz][cx] > 0;
+  const v = grid[cz][cx];
+  if (v === 10) return doors[doorIdx[cx + cz * MW]].open < 0.9;
+  return v > 0;
 }
+// can an enemy path through this cell? (closed unlocked doors count: they open them)
+function passable(cx, cz) {
+  const v = grid[cz][cx];
+  if (v === 10) { const d = doors[doorIdx[cx + cz * MW]]; return !d.lock || d.open > 0.5; }
+  return v === 0;
+}
+const ROOF_SET = new Set();
+for (const [x0, y0, x1, y1] of ROOFS) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) ROOF_SET.add(x + y * MW);
+const indoors = (x, z) => ROOF_SET.has(Math.floor(x / CELL) + Math.floor(z / CELL) * MW);
 function free(x, z, r) {
   if (blocked(x - r, z - r) || blocked(x + r, z - r) || blocked(x - r, z + r) || blocked(x + r, z + r)) return false;
   for (const p of poles) if ((x - p[0]) ** 2 + (z - p[1]) ** 2 < (r + p[2]) ** 2) return false;
@@ -221,9 +260,9 @@ const staticTargets = [];
   blob(g, 380, 40, 6, '#e8e4d0'); blob(g, 380, 40, 12, 'rgba(232,228,208,.12)');
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false }));
-  sky.position.set(MW, 0, MH); scene.add(sky);
+  sky.position.set(MW * CELL / 2, 0, MH * CELL / 2); scene.add(sky);
   const sp = [];
-  for (let i = 0; i < 900; i++) { const a = rnd(0, Math.PI * 2), el = Math.asin(rnd(0.08, 1)); sp.push(Math.cos(a) * Math.cos(el) * 280 + MW, Math.sin(el) * 280, Math.sin(a) * Math.cos(el) * 280 + MH); }
+  for (let i = 0; i < 900; i++) { const a = rnd(0, Math.PI * 2), el = Math.asin(rnd(0.08, 1)); sp.push(Math.cos(a) * Math.cos(el) * 280 + MW * CELL / 2, Math.sin(el) * 280, Math.sin(a) * Math.cos(el) * 280 + MH * CELL / 2); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
   scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 })));
 }
@@ -265,29 +304,125 @@ const staticTargets = [];
   }
 }
 // lights
-scene.add(new THREE.HemisphereLight(0x5a6a90, 0x2a1a12, 1.0));
+scene.add(new THREE.HemisphereLight(0x5a6a90, 0x2a1a12, 0.9));
 const playerLight = new THREE.PointLight(0xffe2c0, 3.5, 14, 1.4); scene.add(playerLight);
 const moon = new THREE.DirectionalLight(0x9aaedc, 0.9);
-moon.position.set(MW * CELL / 2 + 25, 45, MH * CELL / 2 - 30);
-moon.target.position.set(MW * CELL / 2, 0, MH * CELL / 2);
 moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
-Object.assign(moon.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 140 });
+Object.assign(moon.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 140 });
 moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.03;
 scene.add(moon, moon.target);
+// Every fixture glows (emissive + bloom); only the nearest few carry a real light,
+// re-assigned as the player moves, so the shader's light count never changes.
+const LAMPS = [];
+const lightPool = Array.from({ length: 12 }, () => { const l = new THREE.PointLight(0xffffff, 0, 14, 1.6); scene.add(l); return l; });
+let lightT = 0;
+function assignLights() {
+  const px = player.x, pz = player.z;
+  LAMPS.sort((a, b) => ((a.x - px) ** 2 + (a.z - pz) ** 2) - ((b.x - px) ** 2 + (b.z - pz) ** 2));
+  lightPool.forEach((l, i) => {
+    const s = LAMPS[i];
+    if (!s) { l.intensity = 0; return; }
+    l.position.set(s.x, s.y, s.z); l.color.setHex(s.color); l.intensity = s.intensity; l.distance = s.dist;
+  });
+}
 {
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.5, metalness: 0.7 });
   const bulbW = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb060, emissiveIntensity: 4 });
   const bulbR = new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff1000, emissiveIntensity: 5 });
-  const mk = (x, z, h, bulb, color, intensity, dist) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, h, 10), poleMat);
-    pole.position.set(x, h / 2, z); pole.castShadow = true; scene.add(pole); staticTargets.push(pole);
+  const shadeGeo = new THREE.ConeGeometry(0.32, 0.22, 16, 1, true), cable = new THREE.CylinderGeometry(0.01, 0.01, 0.6, 4);
+  const bulbGeo = new THREE.SphereGeometry(0.12, 14, 10);
+  const pole = (x, z, h, bulb, color, intensity, dist) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, h, 10), poleMat);
+    p.position.set(x, h / 2, z); p.castShadow = true; scene.add(p); staticTargets.push(p);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.2), poleMat); arm.position.set(x + 0.2, h, z); scene.add(arm);
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 10), bulb); b.position.set(x + 0.35, h - 0.1, z); scene.add(b);
-    const l = new THREE.PointLight(color, intensity, dist, 1.6); l.position.set(x + 0.35, h - 0.3, z); scene.add(l);
+    const b = new THREE.Mesh(bulbGeo, bulb); b.position.set(x + 0.35, h - 0.1, z); scene.add(b);
+    LAMPS.push({ x: x + 0.35, y: h - 0.3, z, color, intensity, dist });
     poles.push([x, z, 0.12]);
   };
-  for (const [x, z] of spawn.lamps) mk(x, z, 3.6, bulbW, 0xffb070, 30, 16);
-  for (const [x, z] of spawn.reds) mk(x, z, 2.4, bulbR, 0xff2010, 18, 10);
+  const hanging = (x, z, bulb, color, intensity, dist) => {
+    const c = new THREE.Mesh(cable, poleMat); c.position.set(x, WALL_H - 0.3, z); scene.add(c);
+    const sh = new THREE.Mesh(shadeGeo, new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide }));
+    sh.position.set(x, WALL_H - 0.65, z); scene.add(sh);
+    const b = new THREE.Mesh(bulbGeo, bulb); b.position.set(x, WALL_H - 0.75, z); scene.add(b);
+    LAMPS.push({ x, y: WALL_H - 0.9, z, color, intensity, dist });
+  };
+  for (const [x, z] of spawn.lamps) indoors(x, z) ? hanging(x, z, bulbW, 0xffc890, 26, 15) : pole(x, z, 3.6, bulbW, 0xffb070, 30, 16);
+  for (const [x, z] of spawn.reds) indoors(x, z) ? hanging(x, z, bulbR, 0xff2010, 20, 11) : pole(x, z, 2.4, bulbR, 0xff2010, 18, 10);
+}
+{ // roofs over indoor areas: block the moon, hold ceiling lamps
+  const ceil = MAT.metal.clone();
+  for (const [x0, y0, x1, y1] of ROOFS) {
+    const w = (x1 - x0 + 1) * CELL, d = (y1 - y0 + 1) * CELL;
+    const m = ceil.clone();
+    for (const k of ['map', 'bumpMap']) { m[k] = ceil[k].clone(); m[k].repeat.set(w / 2, d / 2); m[k].needsUpdate = true; }
+    m.color.setRGB(0.55, 0.55, 0.6);
+    const r = new THREE.Mesh(new THREE.BoxGeometry(w + CELL, 0.3, d + CELL), m);
+    r.position.set(x0 * CELL + w / 2, WALL_H + 0.15, y0 * CELL + d / 2);
+    r.castShadow = r.receiveShadow = true; scene.add(r); staticTargets.push(r);
+    // beams
+    for (let x = x0 * CELL + 4; x < (x1 + 1) * CELL; x += 6) {
+      const bm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.35, d), MAT.metal); bm.position.set(x, WALL_H - 0.17, y0 * CELL + d / 2); scene.add(bm);
+    }
+  }
+}
+{ // doors: roll-up shutters
+  const c = canvas(256, 512), g = c.getContext('2d');
+  for (let y = 0; y < 512; y += 16) { const v = 70 + Math.random() * 12; g.fillStyle = `rgb(${v},${v + 4},${v + 10})`; g.fillRect(0, y, 256, 14); g.fillStyle = '#1c1f24'; g.fillRect(0, y + 14, 256, 2); g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, y, 256, 2); }
+  for (let x = 0; x < 256; x += 32) { g.fillStyle = '#e0b400'; g.beginPath(); g.moveTo(x, 512); g.lineTo(x + 16, 512); g.lineTo(x + 40, 450); g.lineTo(x + 24, 450); g.fill(); }
+  g.fillStyle = '#111'; g.fillRect(0, 448, 256, 3);
+  for (let i = 0; i < 20; i++) { g.fillStyle = `rgba(110,50,20,${rnd(0.15, 0.4)})`; g.fillRect(rnd(0, 256), rnd(0, 440), rnd(2, 8), rnd(20, 120)); }
+  grain(g, 256, 512, 12);
+  const doorTex = tex(c);
+  const doorMat = new THREE.MeshStandardMaterial({ map: doorTex, roughness: 0.5, metalness: 0.6 });
+  const stripe = { blue: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 3 }), red: new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff1010, emissiveIntensity: 3 }) };
+  const housing = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.7 });
+  for (const d of doors) {
+    const x = d.cx * CELL + CELL / 2, z = d.cz * CELL + CELL / 2;
+    const w = (cx, cz) => cx >= 0 && cz >= 0 && cx < MW && cz < MH && grid[cz][cx] > 0 && grid[cz][cx] < 10;
+    const alongX = w(d.cx - 1, d.cz) && w(d.cx + 1, d.cz);
+    const g2 = new THREE.Group(); g2.position.set(x, 0, z); if (!alongX) g2.rotation.y = Math.PI / 2; scene.add(g2);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(CELL, WALL_H, 0.22), doorMat);
+    m.castShadow = m.receiveShadow = true; m.userData.wall = true; g2.add(m); staticTargets.push(m);
+    if (d.lock) for (const zz of [0.115, -0.115]) { const st = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.9, 0.12, 0.02), stripe[d.lock]); st.position.set(0, 0.4, zz); m.add(st); }
+    const hb = new THREE.Mesh(new THREE.BoxGeometry(CELL, 0.4, 0.5), housing); hb.position.y = WALL_H - 0.2; g2.add(hb);
+    Object.assign(d, { x, z, mesh: m, open: 0, hold: 0, denyT: 0, baseLock: d.lock });
+  }
+}
+function updateDoors(dt) {
+  const p = player;
+  for (const d of doors) {
+    d.denyT -= dt;
+    let want = false;
+    const pd = Math.hypot(p.x - d.x, p.z - d.z);
+    if (pd < 2.7 && state === 'play') {
+      if (!d.lock || p.keys[d.lock]) { want = true; if (d.lock) { feed(`${d.lock === 'blue' ? 'White' : 'Red'} door unlocked`); d.lock = null; } }
+      else if (d.denyT <= 0) { d.denyT = 2.5; killMsg(`Need the ${d.lock === 'blue' ? 'white' : 'red'} key`); AUDIO.denied(); }
+    }
+    if (pd < 1.3) want = true;
+    for (const e of enemies) {
+      if (e.dead || e.state !== 'chase') continue;
+      const ed = Math.abs(e.x - d.x) + Math.abs(e.z - d.z);
+      if (ed < 2.4 && (!d.lock || d.open > 0.5)) { want = true; break; }
+    }
+    if (want) d.hold = 2.5; else d.hold -= dt;
+    const target = d.hold > 0 ? 1 : 0;
+    if (target === 1 && d.open < 0.02) AUDIO.door();
+    if (target === 0 && d.open > 0.98) AUDIO.door();
+    d.open = clamp(d.open + clamp(target - d.open, -dt * 1.4, dt * 1.8), 0, 1);
+    const h = Math.max(0.04, 1 - d.open);
+    d.mesh.scale.y = h; d.mesh.position.y = WALL_H - (WALL_H * h) / 2;
+  }
+}
+// exit pad
+const exitPad = new THREE.Group();
+if (spawn.exit) {
+  const [ex, ez] = spawn.exit;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1, 0.12, 32), new THREE.MeshStandardMaterial({ color: 0x202020, emissive: 0xffffff, emissiveIntensity: 1.0, metalness: 0.6, roughness: 0.3 }));
+  pad.position.y = 0.06; exitPad.add(pad);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 6, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xff1010, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 3; exitPad.add(beam);
+  exitPad.position.set(ex, 0, ez); scene.add(exitPad);
+  LAMPS.push({ x: ex, y: 1.5, z: ez, color: 0xff2020, intensity: 20, dist: 12 });
 }
 const flashLight = new THREE.PointLight(0xffb050, 0, 14, 1.5); scene.add(flashLight);
 
@@ -354,7 +489,7 @@ function updateParticles(dt) {
         const pos = new V3(P.x[i], Math.max(0.05, ny), P.z[i]), n = new V3();
         if (blocked(nx, P.z[i])) { const c = Math.floor(nx / CELL); pos.x = P.vx[i] > 0 ? c * CELL : (c + 1) * CELL; n.set(-Math.sign(P.vx[i]), 0, 0); }
         else { const c = Math.floor(nz / CELL); pos.z = P.vz[i] > 0 ? c * CELL : (c + 1) * CELL; n.set(0, 0, -Math.sign(P.vz[i])); }
-        if (grid[Math.floor(nz / CELL)]?.[Math.floor(nx / CELL)] !== 9) addDecal(pick(SPLAT_MATS), pos, n, rnd(0.15, 0.45));
+        if (grid[Math.floor(nz / CELL)]?.[Math.floor(nx / CELL)] < 9) addDecal(pick(SPLAT_MATS), pos, n, rnd(0.15, 0.45));
       }
       P.life[i] = 0; continue;
     }
@@ -470,7 +605,7 @@ function group(parent, x = 0, y = 0, z = 0, part) {
 
 // ============================================================ game state
 let player, enemies = [], pickups = [];
-let state = 'title', wave = 1, kills = 0, score = 0, combo = 0, comboT = 0, waveTimer = 0;
+let state = 'title', kills = 0, score = 0, combo = 0, comboT = 0, runTime = 0;
 let shake = 0, hurt = 0, kick = 0;
 const WEAPONS = [
   { name: 'Fists', key: 'fists' },
@@ -508,6 +643,11 @@ function makePickup(kind, x, z) {
   } else if (kind === 'shells') {
     const red = new THREE.MeshStandardMaterial({ color: 0xc02020, roughness: 0.4 }), brass = new THREE.MeshStandardMaterial({ color: 0xd0a030, metalness: 0.9, roughness: 0.3, emissive: 0x403000 });
     for (let i = 0; i < 6; i++) { const s = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.2, 10), red, g, -0.15 + i * 0.06, 0, 0); mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.04, 10), brass, s, 0, -0.1, 0); }
+  } else if (kind === 'keyBlue' || kind === 'keyRed') {
+    const col = kind === 'keyBlue' ? 0xffffff : 0xff2020;
+    mesh(new THREE.BoxGeometry(0.32, 0.2, 0.025), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 2.5, roughness: 0.3 }), g);
+    mesh(new THREE.BoxGeometry(0.1, 0.07, 0.03), new THREE.MeshStandardMaterial({ color: 0xd0a030, metalness: 1, roughness: 0.2 }), g, -0.08, 0.03, 0);
+    g.scale.setScalar(1.4);
   } else {
     mesh(new THREE.BoxGeometry(0.34, 0.22, 0.2), new THREE.MeshStandardMaterial({ color: 0x3e4a2a, roughness: 0.6 }), g);
     mesh(new THREE.BoxGeometry(0.2, 0.05, 0.12), new THREE.MeshStandardMaterial({ color: 0xd0a030, metalness: 0.9, roughness: 0.3, emissive: 0x403000 }), g, 0, 0.13, 0);
@@ -523,26 +663,23 @@ function reset() {
   P.life.fill(0);
   const [px, pz] = spawn.player;
   player = { x: px, z: pz, yaw: -Math.PI / 2, pitch: 0, hp: 100, bobT: 0, moving: 0, wpn: 0, cd: 0, animT: 9, ammo: { bullets: 80, shells: 24 },
-    sawing: false, sawTick: 0, sawHit: 0, punchSide: 0, switchT: 0, blood: 0, dead: false, swayX: 0, swayY: 0 };
+    sawing: false, sawTick: 0, sawHit: 0, punchSide: 0, switchT: 0, blood: 0, dead: false, swayX: 0, swayY: 0, keys: {} };
+  for (const d of doors) { d.lock = d.baseLock; d.open = 0; d.hold = 0; d.mesh.scale.y = 1; d.mesh.position.y = WALL_H / 2; }
   for (const [t, x, z] of spawn.enemies) spawnEnemy(t, x, z, false);
   for (const [k, x, z] of spawn.pickups) makePickup(k, x, z);
-  wave = 1; kills = 0; score = 0; combo = 0; waveTimer = 0; hurt = 0; shake = 0;
+  kills = 0; score = 0; combo = 0; runTime = 0; hurt = 0; shake = 0; lightT = 0;
   showWeapon(0);
 }
 
-function startWave() {
-  wave++; waveTimer = 0;
-  const far = openCells.filter(([x, z]) => Math.hypot(x - player.x, z - player.z) > 16);
-  const n = 6 + wave * 2;
-  for (let i = 0; i < n && far.length; i++) {
-    const [x, z] = far.splice((Math.random() * far.length) | 0, 1)[0];
-    const r = Math.random(); spawnEnemy(r < 0.12 + wave * 0.02 ? 'brute' : r < 0.6 ? 'thug' : 'gunner', x, z, true);
-  }
-  // remove old corpses beyond a cap
-  const corpses = enemies.filter(e => e.dead);
-  for (const c of corpses.slice(0, Math.max(0, corpses.length - 30))) { dyn.remove(c.root); enemies.splice(enemies.indexOf(c), 1); }
-  for (const [k, x, z] of spawn.pickups) if (!pickups.some(p => p.x === x && p.z === z)) makePickup(k, x, z);
-  killMsg(`Wave ${wave}`); AUDIO.wave();
+function finishLevel() {
+  state = 'done';
+  const total = enemies.length, bonus = kills === total ? 5000 : 0;
+  score += bonus + Math.max(0, Math.round(3000 - runTime * 5));
+  const t = `${Math.floor(runTime / 60)}:${String(Math.floor(runTime % 60)).padStart(2, '0')}`;
+  $('doneStats').innerHTML = `<div><b>${kills}</b> / ${total}<span>kills</span></div><div><b>${t}</b><span>time</span></div><div><b>${score.toLocaleString()}</b><span>score</span></div>` +
+    (bonus ? '<p>Massacre bonus +5,000</p>' : '');
+  $('done').hidden = false; $('hud').hidden = true;
+  document.exitPointerLock?.(); AUDIO.saw(false, false); AUDIO.wave();
 }
 
 // ============================================================ combat
@@ -913,11 +1050,13 @@ function updatePlayer(dt) {
   }
   for (let i = pickups.length - 1; i >= 0; i--) {
     const k = pickups[i];
-    k.t += dt; k.g.rotation.y = k.t * 1.5; k.g.position.y = 0.45 + Math.sin(k.t * 3) * 0.08;
+    k.t += dt; k.g.rotation.y = k.t * 1.5; if (Math.abs(k.x - p.x) + Math.abs(k.z - p.z) > 60) continue; k.g.position.y = 0.45 + Math.sin(k.t * 3) * 0.08;
     if (Math.hypot(k.x - p.x, k.z - p.z) > 1) continue;
     if (k.kind === 'health') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 25); feed('+25 health'); }
     if (k.kind === 'shells') { p.ammo.shells += 10; feed('+10 shells'); }
     if (k.kind === 'bullets') { p.ammo.bullets += 30; feed('+30 bullets'); }
+    if (k.kind === 'keyBlue') { p.keys.blue = true; killMsg('White key'); }
+    if (k.kind === 'keyRed') { p.keys.red = true; killMsg('Red key'); }
     dyn.remove(k.g); pickups.splice(i, 1); AUDIO.pickup();
   }
 }
@@ -933,7 +1072,7 @@ function computeFlow() {
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dz) continue;
       const nx = cx + dx, nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= MW || nz >= MH || grid[nz][nx]) continue;
+      if (nx < 0 || nz < 0 || nx >= MW || nz >= MH || !passable(nx, nz)) continue;
       if (dx && dz && (grid[cz][nx] || grid[nz][cx])) continue;
       const n = nx + nz * MW; if (flow[n] >= 0) continue;
       flow[n] = flow[c] + 1; q.push(n);
@@ -945,7 +1084,7 @@ function steer(e) {
   let best = null, bv = flow[cx + cz * MW] < 0 ? 9999 : flow[cx + cz * MW];
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const nx = cx + dx, nz = cz + dz;
-    if (nx < 0 || nz < 0 || nx >= MW || nz >= MH || grid[nz][nx]) continue;
+    if (nx < 0 || nz < 0 || nx >= MW || nz >= MH || !passable(nx, nz)) continue;
     if (dx && dz && (grid[cz][nx] || grid[nz][cx])) continue;
     const v = flow[nx + nz * MW]; if (v >= 0 && v < bv) { bv = v; best = [nx, nz]; }
   }
@@ -967,9 +1106,11 @@ function updateEnemies(dt) {
     if (e.hitFlash > 0) { e.hitFlash -= dt; if (e.hitFlash <= 0) for (const m of e.mats) m.emissive.setRGB(0, 0, 0); }
     if (e.flashSprite) e.flashSprite.visible = e.flashT > 0;
     e.flashT -= dt;
-    if (e.dead) { animateDeath(e, dt); continue; }
-    e.cd -= dt;
     const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz);
+    e.root.visible = !e.exploded && dist < 46;
+    if (e.dead) { if (e.root.visible) animateDeath(e, dt); continue; }
+    if (e.state === 'idle' && dist > 40) continue;
+    e.cd -= dt;
     const sees = dist < 26 && los(e.x, e.z, p.x, p.z);
     if (e.state === 'idle') {
       animate(e, dt, 0);
@@ -1105,13 +1246,14 @@ const hud = { hp: $('hp'), hpbar: $('hpbar'), ammo: $('ammo'), wname: $('wname')
 let lastHud = '', frames = 0;
 function updateHud() {
   const p = player, w = WEAPONS[p.wpn], alive = enemies.filter(e => !e.dead).length;
-  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, wave, alive, locked, noLock].join('|');
+  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, alive, locked, noLock, p.keys.blue, p.keys.red].join('|');
   hud.vig.style.opacity = Math.min(1, hurt + (p.hp < 30 ? 0.35 + Math.sin(performance.now() / 150) * 0.1 : 0));
   if (sig === lastHud) return; lastHud = sig;
   hud.hp.textContent = Math.ceil(p.hp); hud.hpbar.style.width = p.hp + '%';
   hud.ammo.textContent = w.ammo ? p.ammo[w.ammo] : '∞'; hud.wname.textContent = w.name;
-  hud.score.textContent = score.toLocaleString(); hud.kills.textContent = `${kills} kills`;
-  hud.wave.textContent = `Wave ${wave}`; hud.left.textContent = `${alive} left`;
+  hud.score.textContent = score.toLocaleString(); hud.kills.textContent = 'Hunt. Kill. Destroy.';
+  hud.wave.textContent = `${kills} / ${enemies.length} kills`;
+  hud.left.innerHTML = `<span class="key blue${p.keys.blue ? ' got' : ''}">White key</span><span class="key red${p.keys.red ? ' got' : ''}">Red key</span>`;
   hud.slots.innerHTML = WEAPONS.map((x, i) => i === p.wpn ? `<b>${i + 1}</b>` : `${i + 1}`).join(' · ');
   if (state === 'play') hud.hint.textContent = locked ? '' : (noLock ? 'Drag to aim · arrow keys turn' : 'Click to grab the mouse');
 }
@@ -1135,7 +1277,10 @@ function startGame() {
   if (state === 'title' || state === 'paused') { state = 'play'; titleEl.hidden = true; $('hud').hidden = false; }
   grabMouse();
 }
-$('start').addEventListener('click', startGame);
+function showDisclaimer() { AUDIO.init(); $('intro').hidden = true; $('disclaim').hidden = false; $('enter').focus(); }
+$('start').addEventListener('click', showDisclaimer);
+$('enter').addEventListener('click', startGame);
+$('again').addEventListener('click', () => { restart(); grabMouse(); });
 document.addEventListener('pointerlockerror', () => { noLock = true; });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
@@ -1144,6 +1289,7 @@ document.addEventListener('pointerlockchange', () => {
 renderer.domElement.addEventListener('mousedown', e => {
   AUDIO.init();
   if (state === 'dead') { restart(); return; }
+  if (state === 'done') return;
   if (state !== 'play') return;
   if (!locked && !noLock) { grabMouse(); return; }
   if (e.button === 0) mouseDown = true;
@@ -1158,15 +1304,15 @@ addEventListener('mousemove', e => {
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space') && !$('start').hidden) { startGame(); return; }
+  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space') && !$('start').hidden) { e.preventDefault(); if ($('disclaim').hidden) showDisclaimer(); else startGame(); return; }
   if (e.code.startsWith('Digit') && state === 'play') { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
-  if (e.code === 'KeyR' && (state === 'play' || state === 'dead')) restart();
+  if (e.code === 'KeyR' && (state === 'play' || state === 'dead' || state === 'done')) restart();
   if (e.code === 'KeyM') AUDIO.toggleMute();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
-function restart() { reset(); state = 'play'; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
+function restart() { reset(); state = 'play'; $('done').hidden = true; $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
 
 // ============================================================ loop
 reset();
@@ -1175,10 +1321,13 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   if (state === 'play') {
-    updatePlayer(dt); updateWeapon(dt);
-    if (enemies.every(e => e.dead)) { waveTimer += dt; if (waveTimer > 3) startWave(); }
+    updatePlayer(dt); updateWeapon(dt); runTime += dt;
+    if (spawn.exit && Math.hypot(player.x - spawn.exit[0], player.z - spawn.exit[1]) < 1.2) finishLevel();
   } else AUDIO.saw(false, false);
-  if (state !== 'title' && state !== 'paused') updateEnemies(dt);
+  if (state === 'play' || state === 'dead') { updateEnemies(dt); updateDoors(dt); }
+  lightT -= dt; if (lightT <= 0) { assignLights(); lightT = 0.3; }
+  moon.position.set(player.x + 25, 45, player.z - 30); moon.target.position.set(player.x, 0, player.z);
+  exitPad.children[1] && (exitPad.children[1].rotation.y += dt);
   updateFx(dt);
   // camera
   const p = player;
@@ -1190,6 +1339,7 @@ function frame() {
   playerLight.position.set(p.x, 3.2, p.z);
   updateViewmodel(dt);
   vm.visible = !p.dead;
+  grade.uniforms.time.value = (frames % 997) * 0.37;
   composer.render();
   drawSplats(dt);
   if (state !== 'title') updateHud();
@@ -1199,4 +1349,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { keys, spawnEnemy, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
+window.__game = { keys, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };

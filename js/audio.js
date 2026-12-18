@@ -62,6 +62,8 @@ const AUDIO = (() => {
     swing()    { noise(0.2, 'bandpass', 600, 0.15, 0.5); },
     hurt()     { tone('square', 190, 70, 0.25, 0.18); },
     pickup()   { tone('square', 600, 1200, 0.12, 0.1); },
+    door()     { noise(0.9, 'lowpass', 300, 0.5); tone('sawtooth', 55, 70, 0.8, 0.06); setTimeout(() => noise(0.15, 'lowpass', 600, 0.6), 750); },
+    denied()   { tone('square', 140, 135, 0.18, 0.1); setTimeout(() => tone('square', 140, 135, 0.18, 0.1), 220); },
     wave()     { tone('sawtooth', 110, 55, 0.8, 0.2); tone('square', 220, 110, 0.8, 0.08); },
     saw(on, cutting) {
       if (!ac) return;
