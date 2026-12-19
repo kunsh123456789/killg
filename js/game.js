@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildHuman, GORE_GEO } from './humans.js';
 import { createBloodFluid } from './fluid.js';
 import { createScreenBlood } from './screenblood.js';
+import { createTutorial } from './tutorial.js';
 import { makeRagdoll, updateRagdoll, ragImpulse, ragShove, ragPoint, ragSplit } from './ragdoll.js';
 
 const V3 = THREE.Vector3;
@@ -1202,6 +1203,7 @@ function sawTick(dt) {
     const S = segOf(e, h.obj);
     c.gash.g.removeFromParent();
     sawOff(e, S, h.point, away); AUDIO.gore(); blood(h.point, back, 50, 5, 0.8);
+    if (wasDead) tutorial.event('sawCorpse');
     e.cutDepth[part] = 0;
     if (!wasDead) {
       if (part === 'head') killEnemy(e, 'saw', 'head', away, 1.5, 999, false, 'decap');
@@ -1214,7 +1216,7 @@ function sawTick(dt) {
     if (!wasDead && (c.depth >= 1 || e.hp <= 0)) killEnemy(e, 'saw', 'torso', h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'gut', c.gash);
     else if (wasDead && c.depth >= 1.4 && !e.halved) {
       const away = h.dir.clone().setY(0).normalize();
-      e.halved = true; c.gash.g.removeFromParent();
+      e.halved = true; c.gash.g.removeFromParent(); tutorial.event('sawCorpse');
       AUDIO.gore();
       // cut straight through the torso at the height of the blade; both halves stay ragdolls
       let at = h.point;
@@ -1474,6 +1476,7 @@ function eatPiece(pc) {
   cutCap(cap, 0, 0, 0, r, 1, true);
   for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(pick(CHUNK_GEOS), pick(MEAT_MATS)); const a = i / 6 * 6.28; m.position.set(Math.cos(a) * r * 0.85, 0.01, Math.sin(a) * r * 0.85); m.scale.setScalar(r * 4); cap.add(m); }
   p.eating = { t: 0, hold, pivot, cap, biteWorld, long, bites: 0, heal: pc.food, healed: 0 };
+  tutorial.event('eat');
   AUDIO.squelch();
 }
 function updateEating(dt) {
@@ -1723,8 +1726,11 @@ function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
   try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
 }
+const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.boom() });
+let tutStarted = false;
 function startGame() {
   AUDIO.init(); AUDIO.music(true);
+  if (state === 'title' && !tutStarted) { tutStarted = true; tutorial.start(); }
   if (state === 'title' || state === 'paused') { state = 'play'; titleEl.hidden = true; $('hud').hidden = false; }
   grabMouse();
 }
@@ -1763,7 +1769,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
-function restart() { reset(); state = 'play'; $('done').hidden = true; $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
+function restart() { reset(); state = 'play'; tutorial.start(); $('done').hidden = true; $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
 
 // ============================================================ loop
 reset();
@@ -1794,6 +1800,7 @@ function frame() {
   updateClips();
   composer.render();
   drawSplats(dt);
+  if (state === 'play') tutorial.update(dt);
   if (state !== 'title') updateHud();
   frames++;
   requestAnimationFrame(frame);
@@ -1801,4 +1808,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, screenSplat, lensBlood, sawOff, segOf, get state() { return state; } };
+window.__game = { tutorial, V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, screenSplat, lensBlood, sawOff, segOf, get state() { return state; } };

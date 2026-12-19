@@ -27,6 +27,16 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | Esc | free the mouse |
 | M | mute |
 
+## Tutorial
+Starting a run puts full-screen red title cards over the game (Anton type, with a low boom):
+
+1. **KILL**
+2. **PRESS 2 / SHOTGUN**: shrinks to a banner at the top and stays until you switch weapons.
+3. **SAW THEIR / CORPSE**: after your first kill. It stays until you cut a body with the chainsaw.
+4. **EAT / THEIR LIMBS**: stays until you eat a severed part.
+
+It plays from the title and again on restart, until you have finished it once (`js/tutorial.js`).
+
 ## Level
 One large night-time district (96 × 80 m): a start yard, a roofed metal warehouse, an office block with corridors, a street, a loading dock, a tiled slaughterhouse and an exit courtyard.
 - Roll-up shutter doors open when you walk up to them; enemies chasing you open them too.

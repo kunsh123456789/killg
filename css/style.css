@@ -73,3 +73,16 @@ button:hover, button:focus-visible { background: #fff; color: #000; outline: non
 #doneStats span { font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin-top: 6px; }
 #doneStats p { width: 100%; margin: 0; color: var(--red); font-size: 18px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
 @media (max-width: 760px) { #title section { padding: 28px 24px; } .cols, .notice { grid-template-columns: 1fr; } }
+
+/* tutorial title cards: huge red condensed letters, the game visible through the gaps */
+#tut { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
+#tut .ln { font-family: 'Anton', 'Impact', 'Haettenschweiler', 'Arial Narrow', sans-serif; font-weight: 400; line-height: .86; color: var(--red); white-space: nowrap; letter-spacing: -.01em; transform-origin: center; text-transform: uppercase; }
+#tut.big { transition: opacity .12s; }
+#tut.big.in { opacity: 0; }
+#tut.big .ln { text-shadow: 0 0 40px rgba(0,0,0,.35); }
+#tut.small { justify-content: flex-start; padding-top: 7vh; animation: tutShrink .35s cubic-bezier(.2,.8,.2,1); }
+#tut.small .ln { line-height: .9; }
+#tut.small.cleared { animation: tutClear .45s ease-in forwards; }
+#tut.out { opacity: 0; transition: opacity .3s; }
+@keyframes tutShrink { from { opacity: 0; transform: scale(1.6); } to { opacity: 1; transform: none; } }
+@keyframes tutClear { 0% { opacity: 1; filter: none; } 30% { opacity: 1; filter: brightness(2.5); transform: scale(1.06); } 100% { opacity: 0; transform: scale(1.12); } }

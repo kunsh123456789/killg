@@ -197,6 +197,8 @@ const AUDIO = (() => {
     groan() { if (sample('groan', 0.7, 1, 0.15, 0.2)) return; const f = 95 + Math.random() * 40; voice(f, f * 1.2, 1.1, 0.25, [[450, 6, 1], [800, 7, 0.5]]); },
     alert()    { const f = 180 + Math.random() * 80; tone('sawtooth', f, f * 1.5, 0.2, 0.08); },
     enemyGun() { noise(0.14, 'bandpass', 1200, 0.4); },
+    // a deep cinematic hit for the title cards
+    boom()     { tone('sine', 70, 28, 1.1, 0.9); tone('sawtooth', 55, 30, 0.5, 0.12); noise(0.9, 'lowpass', 260, 0.7); },
     swing()    { noise(0.2, 'bandpass', 600, 0.15, 0.5); },
     hurt()     { tone('square', 190, 70, 0.25, 0.18); },
     pickup()   { tone('square', 600, 1200, 0.12, 0.1); },
