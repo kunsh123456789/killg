@@ -21,7 +21,7 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | WASD | move (Shift = run) |
 | Mouse | aim (click the game to capture the mouse) |
 | Left click / Space | attack |
-| 1–2 / wheel | chainsaw · shotgun
+| 1–2 / wheel | chainsaw · shotgun |
 | E | eat a cut-off body part for health |
 | R | restart |
 | Esc | free the mouse |
