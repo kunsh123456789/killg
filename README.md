@@ -27,8 +27,7 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | E | eat a cut-off body part for health |
 | R | restart |
 | Esc | free the mouse |
-| M | mute everything |
-| N | music on / off (remembered) |
+| M | mute |
 
 ## Tutorial
 Starting a run puts full-screen red title cards over the game (Anton type). Each one lands with a low, scary bass hit: a sub-bass drop, a dark beating drone and a rumble, driven into a soft clipper so it carries on small speakers. The song ducks under it. A card fills the screen for about 3 seconds, and there is a 2-second pause between cards:
@@ -74,11 +73,12 @@ Dead enemies go limp. Each body is a set of joints (pelvis, chest, head, shoulde
 Blood that hits the camera is simulated as liquid on glass: each impact leaves a ragged blob, a fine spray and tapering streaks. Heavy beads run down the screen, wander slightly, swallow the smaller drops they meet and leave a thinning trail until they run out; light ones stick and dry. A shader turns the thickness into liquid with merged edges, refraction of the scene behind, colour that deepens with thickness and a specular glint.
 
 ### Eating body parts
-Severed limbs, heads and other cut-off parts can be eaten for health, and so can any corpse that has been cut: each half of a body sawn in two (40 health), or what is left of a body missing a limb or head (60). Stand near one and a big red **E · EAT** prompt pulses in the middle of the screen; press **E**: the weapon drops away and your fists lift the actual piece to your mouth. You take three tearing bites, each one clipping the end off the piece and leaving a bloody bite face with bone; the view bobs while you chew, then you swallow and the weapon comes back. Each bite heals a third (8 to 35 for a cut-off part, up to 100 health) and splatters blood across the bottom of the screen and onto the floor. The sounds are CC0 Freesound recordings of biting, wet chewing, squelching and swallowing.
+Severed limbs, heads and other cut-off parts can be eaten for health. Stand near one and press **E**: the weapon drops away and your fists lift the actual piece to your mouth. You take three tearing bites, each one clipping the end off the piece and leaving a bloody bite face with bone; the view bobs while you chew, then you swallow and the weapon comes back. Each bite heals a third (8 to 35 in all, up to 100 health) and splatters blood across the bottom of the screen and onto the floor. The sounds are CC0 Freesound recordings of biting, wet chewing, squelching and swallowing.
 
 ## Sound
 - Recorded CC0 sounds from Freesound in `sounds/` (credits in `sounds/CREDITS.md`): four shotgun blasts and a pump, eight male screams and five pain grunts, gore splats and bone crunches, bites, chewing, squelches and gulps for eating, and a chainsaw built from two seamless loops (idle and cutting) that cross-fade as the blade bites, slowing slightly in meat. A random take is picked each time, with slight pitch variation.
-- Music: an original synthesized metal loop at 168 BPM in drop D: palm-muted power-chord chugs through a clipped, mid-scooped amp and cabinet curve, a bass, double kick, snare and hats, with a dissonant turnaround every fourth bar. If `sounds/kill_everyone.mp3` (provided by the game's owner) is there, the song plays in its place. **N** turns the music on or off, and the choice is remembered.
+- Background music: `sounds/kill_everyone.mp3` loops under everything at a low level so the gore stays on top (provided by the game's owner).
+- A generative creepy piano soundtrack (slow dissonant notes, low clusters and a fragile music-box phrase, through reverb) is synthesized live.
 - If a sound file fails to load, the synthesized version plays instead. Sample groups are listed in `SAMPLE_FILES` in `js/audio.js`.
 
 ### Liquid blood (`js/fluid.js`)

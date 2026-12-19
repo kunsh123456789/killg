@@ -2,7 +2,7 @@
 // Sound is synthesized with WebAudio. Recorded samples can be dropped into
 // sounds/ and registered in SAMPLE_FILES; a loaded sample replaces its synth.
 const AUDIO = (() => {
-  let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, muted = false;
+  let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false;
   const samples = {};
   // CC0 recordings from Freesound (see sounds/CREDITS.md)
   const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"], "bite": ["sounds/bite1.mp3", "sounds/bite2.mp3", "sounds/bite3.mp3"], "chew": ["sounds/chew1.mp3", "sounds/chew2.mp3", "sounds/chew3.mp3"], "squelch": ["sounds/squelch1.mp3", "sounds/squelch2.mp3"], "gulp": ["sounds/gulp1.mp3", "sounds/gulp2.mp3"]};
@@ -36,6 +36,7 @@ const AUDIO = (() => {
     const len = ac.sampleRate * 4, ir = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
     verb.buffer = ir; verbIn = ac.createGain(); verbIn.gain.value = 0.6; verbIn.connect(verb); verb.connect(master);
+    musicBus = ac.createGain(); musicBus.gain.value = 0; musicBus.connect(master); musicBus.connect(verbIn);
 
     for (const [name, urls] of Object.entries(SAMPLE_FILES)) {
       samples[name] = [];
@@ -77,99 +78,51 @@ const AUDIO = (() => {
     o.start(t); vib.start(t); br.start(t, Math.random() * 0.5); o.stop(t + dur); vib.stop(t + dur); br.stop(t + dur);
   }
 
-  // ---- music: an original synthesized metal loop (palm-muted power-chord chugs, bass, double kick).
-  // If the soundtrack file is there, the song plays in its place.
-  let musicOn = false, musicMuted = localStorage.getItem('sh.musicMuted') === '1', timer = null, track = null, trackGain = null, trackStop = 0, songOK = false;
-  const TRACK = window.MUSIC_TRACK || 'sounds/kill_everyone.mp3', TRACK_VOL = 0.24, METAL_VOL = 0.45;
-  const BPM = 168, STEP = 60 / BPM / 4;            // sixteenth notes
-  let gtrIn = null, bassIn = null, drumBus = null, metalBus = null, step = 0, nextStep = 0;
-  const midiF = m => 440 * Math.pow(2, (m - 69) / 12);
-  function metalRig() {
-    metalBus = ac.createGain(); metalBus.gain.value = 0; metalBus.connect(master);
-    const send = ac.createGain(); send.gain.value = 0.12; metalBus.connect(send); send.connect(verbIn);
-    // guitar: tight high-pass, heavy clipping, then a speaker-cabinet curve
-    gtrIn = ac.createGain();
-    const tight = ac.createBiquadFilter(); tight.type = 'highpass'; tight.frequency.value = 110;
-    const drive = ac.createGain(); drive.gain.value = 14;
-    const sh = ac.createWaveShaper(), c = new Float32Array(2048);
-    for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; c[i] = Math.tanh(x * 3) * 0.9; }
-    sh.curve = c; sh.oversample = '4x';
-    const mid = ac.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 650; mid.Q.value = 0.9; mid.gain.value = -7;   // scooped mids
-    const pres = ac.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 2400; pres.Q.value = 1.2; pres.gain.value = 4;
-    const cab = ac.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 4800; cab.Q.value = 0.8;
-    const cab2 = ac.createBiquadFilter(); cab2.type = 'lowpass'; cab2.frequency.value = 6500;
-    const gOut = ac.createGain(); gOut.gain.value = 0.16;
-    gtrIn.connect(tight); tight.connect(drive); drive.connect(sh); sh.connect(mid); mid.connect(pres); pres.connect(cab); cab.connect(cab2); cab2.connect(gOut); gOut.connect(metalBus);
-    bassIn = ac.createGain();
-    const bLp = ac.createBiquadFilter(); bLp.type = 'lowpass'; bLp.frequency.value = 420;
-    const bG = ac.createGain(); bG.gain.value = 0.32;
-    bassIn.connect(bLp); bLp.connect(bG); bG.connect(metalBus);
-    drumBus = ac.createGain(); drumBus.gain.value = 0.55; drumBus.connect(metalBus);
+  // ---- creepy generative piano
+  let musicOn = false, nextNote = 0, timer = null, track = null, trackGain = null, trackStop = 0;
+  const TRACK = window.MUSIC_TRACK || 'sounds/kill_everyone.mp3', TRACK_VOL = 0.24; // loud master: kept under the effects
+  const SCALE = [0, 1, 3, 5, 6, 8, 10]; // phrygian with a flat fifth: tense and unresolved
+  function pianoNote(midi, when, vel, len = 5) {
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(vel, when + 0.006);
+    g.gain.exponentialRampToValueAtTime(vel * 0.35, when + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, when + len);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(9000, f * 9), when); lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 2), when + len * 0.6);
+    lp.connect(g); g.connect(musicBus);
+    // slightly inharmonic partials, like a piano string
+    [[1, 1, 'triangle'], [2.003, 0.45, 'sine'], [3.01, 0.22, 'sine'], [4.03, 0.12, 'sine'], [0.5, 0.15, 'sine']].forEach(([m, a, type]) => {
+      const o = ac.createOscillator(); o.type = type; o.frequency.value = f * m; o.detune.value = (Math.random() - 0.5) * 6;
+      const og = ac.createGain(); og.gain.value = a; o.connect(og); og.connect(lp); o.start(when); o.stop(when + len + 0.1);
+    });
+    // hammer thunk
+    const n = ac.createBufferSource(); n.buffer = noiseBuf; const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = f * 4; nf.Q.value = 2;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(vel * 0.3, when); ng.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+    n.connect(nf); nf.connect(ng); ng.connect(musicBus); n.start(when, Math.random() * 0.5); n.stop(when + 0.06);
   }
-  // one guitar note: a power chord (root, fifth, octave), double-tracked; palm-muted notes are short and darker
-  function gtr(m, t, len, mute) {
-    const g = ac.createGain(), pre = ac.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = mute ? 520 : 2600;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.004);
-    if (mute) g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(len, 0.11));
-    else { g.gain.setValueAtTime(1, t + len * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + len); }
-    pre.connect(g); g.connect(gtrIn);
-    for (const [k, det] of [[0, -7], [0, 8], [7, 4], [12, -5]]) {
-      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = midiF(m + k); o.detune.value = det;
-      o.connect(pre); o.start(t); o.stop(t + len + 0.02);
-    }
-  }
-  function bass(m, t, len) {
-    const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = midiF(m - 12);
-    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(len, 0.12));
-    o.connect(g); g.connect(bassIn); o.start(t); o.stop(t + len + 0.05);
-  }
-  function kick(t) {
-    const o = ac.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.09);
-    const g = ac.createGain(); g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    o.connect(g); g.connect(drumBus); o.start(t); o.stop(t + 0.25);
-    const n = ac.createBufferSource(); n.buffer = noiseBuf; const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2500;
-    const ng = ac.createGain(); ng.gain.setValueAtTime(0.35, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
-    n.connect(f); f.connect(ng); ng.connect(drumBus); n.start(t, Math.random() * 0.5); n.stop(t + 0.02);   // beater click
-  }
-  function snare(t) {
-    const n = ac.createBufferSource(); n.buffer = noiseBuf; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
-    const g = ac.createGain(); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    n.connect(f); f.connect(g); g.connect(drumBus); n.start(t, Math.random() * 0.5); n.stop(t + 0.2);
-    const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(230, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.08);
-    const og = ac.createGain(); og.gain.setValueAtTime(0.6, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-    o.connect(og); og.connect(drumBus); o.start(t); o.stop(t + 0.12);
-  }
-  function hat(t, open) {
-    const n = ac.createBufferSource(); n.buffer = noiseBuf; const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
-    const g = ac.createGain(); g.gain.setValueAtTime(open ? 0.25 : 0.16, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (open ? 0.3 : 0.035));
-    n.connect(f); f.connect(g); g.connect(drumBus); n.start(t, Math.random() * 0.5); n.stop(t + 0.32);
-  }
-  // the riff, in D (drop tuning): 'm' palm-muted chug, a number is an open power chord on that fret, held n steps
-  // four bars of sixteenths; the fourth bar is the dissonant turnaround (flat second and the tritone)
-  const R = 38, RIFF = [
-    'm m m . m m m . m m 3:2 . m m 5:2 .',
-    'm m m . m m m . m . 1:4 . . . m m',
-    'm m m . m m m . m m 3:2 . m m 6:2 .',
-    '0:4 . . . 1:4 . . . 6:3 . . 5:3 . . 3:2 .',
-  ].map(b => b.split(' '));
-  function playStep(i, t) {
-    const bar = Math.floor(i / 16) % 4, s = i % 16, tok = RIFF[bar][s];
-    if (tok === 'm') { gtr(R, t, STEP, true); bass(R, t, STEP); kick(t); }
-    else if (tok !== '.') { const [fret, n] = tok.split(':').map(Number); gtr(R + fret, t, STEP * n, false); bass(R + fret, t, STEP * n); kick(t); }
-    if (s % 8 === 4) snare(t);
-    if (s % 2 === 0) hat(t, bar === 3 && s === 0);
-    if (bar === 3 && s >= 8 && s % 2 === 1) kick(t);   // a fill into the loop
-  }
+  const ROOT = 45; // A2
+  const deg = (d, oct = 0) => ROOT + SCALE[((d % 7) + 7) % 7] + 12 * (Math.floor(d / 7) + oct);
+  let motifT = 0;
   function schedule() {
     if (!musicOn || !ac) return;
-    if (nextStep < ac.currentTime) nextStep = ac.currentTime + 0.05;
-    while (nextStep < ac.currentTime + 0.35) { playStep(step++, nextStep); nextStep += STEP; }
+    while (nextNote < ac.currentTime + 1.2) {
+      const t = Math.max(nextNote, ac.currentTime + 0.05), r = Math.random();
+      if (r < 0.12) { // low dissonant cluster
+        pianoNote(ROOT - 12, t, 0.22, 7); pianoNote(ROOT - 11, t + 0.02, 0.14, 7); pianoNote(ROOT - 6, t + 0.05, 0.12, 7);
+        nextNote = t + 4 + Math.random() * 3;
+      } else if (r < 0.3 && t > motifT) { // a little music-box phrase, high and fragile
+        const start = Math.floor(Math.random() * 7);
+        [0, 2, 1, 4].forEach((s, i) => pianoNote(deg(start + s, 2), t + i * 0.42, 0.07, 3));
+        motifT = t + 14; nextNote = t + 2.4 + Math.random() * 2;
+      } else if (r < 0.45) { // minor second rub
+        const d = deg(Math.floor(Math.random() * 7), 1); pianoNote(d, t, 0.1, 4.5); pianoNote(d + 1, t + 0.01, 0.07, 4.5);
+        nextNote = t + 2 + Math.random() * 2.5;
+      } else { // single slow note, mostly in the middle register
+        pianoNote(deg(Math.floor(Math.random() * 10) - 2, Math.random() < 0.25 ? 1 : 0), t, 0.08 + Math.random() * 0.08, 5);
+        nextNote = t + 0.9 + Math.random() * 2.2;
+      }
+    }
   }
-  function musicLevels() {
-    const on = musicOn && !musicMuted, t = ac.currentTime;
-    if (metalBus) metalBus.gain.setTargetAtTime(on && !songOK ? METAL_VOL : 0, t, 0.4);
-    if (trackGain) trackGain.gain.setTargetAtTime(on && songOK ? TRACK_VOL : 0, t, 0.6);
-  }
+
   function noise(dur, type, freq, vol, q = 1) {
     if (!ac) return;
     const t = ac.currentTime;
@@ -196,31 +149,21 @@ const AUDIO = (() => {
     toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
     music(on) {
       if (!ac) return; musicOn = on;
-      if (!metalBus) metalRig();
-      // the soundtrack song, if the file is there, streams in place of the synth loop
+      musicBus.gain.setTargetAtTime(on ? 0.3 : 0, ac.currentTime, 1.5);
+      // the soundtrack song loops under everything, streamed rather than decoded whole
       if (!track && on) {
         track = new Audio(TRACK); track.loop = true; track.preload = 'auto';
-        track.addEventListener('playing', () => { songOK = true; musicLevels(); });
-        track.addEventListener('error', () => { songOK = false; musicLevels(); });
         trackGain = ac.createGain(); trackGain.gain.value = 0;
         ac.createMediaElementSource(track).connect(trackGain); trackGain.connect(master);
       }
       if (track) {
         clearTimeout(trackStop);
-        if (on && !musicMuted) track.play().catch(() => {});
-        else trackStop = setTimeout(() => track.pause(), 1500);
+        if (on) { track.play().catch(() => {}); trackGain.gain.setTargetAtTime(TRACK_VOL, ac.currentTime, 0.8); }
+        else { trackGain.gain.setTargetAtTime(0, ac.currentTime, 0.5); trackStop = setTimeout(() => track.pause(), 2500); }
       }
-      musicLevels();
-      if (on && !timer) { nextStep = ac.currentTime + 0.1; timer = setInterval(schedule, 100); }
+      if (on && !timer) { nextNote = ac.currentTime + 0.5; timer = setInterval(schedule, 300); }
       if (!on && timer) { clearInterval(timer); timer = null; }
     },
-    // music on/off, separate from the master mute; remembered between visits
-    toggleMusic() {
-      musicMuted = !musicMuted; localStorage.setItem('sh.musicMuted', musicMuted ? '1' : '0');
-      if (ac) { if (track) { if (musicMuted) track.pause(); else if (musicOn) track.play().catch(() => {}); } musicLevels(); }
-      return musicMuted;
-    },
-    get musicMuted() { return musicMuted; },
     shotgun() {
       if (sample('shotgun', 0.9, 1, 0.3)) return;
       noise(0.03, 'highpass', 2500, 1.0);                 // crack
@@ -267,8 +210,7 @@ const AUDIO = (() => {
       const post = ac.createGain(); post.gain.value = 1.5;
       out.connect(sh); sh.connect(lim); lim.connect(post); post.connect(master);
       // duck the song under the hit
-      for (const g of [trackGain, metalBus]) if (g) g.gain.setTargetAtTime(g.gain.value * 0.25, t, 0.05);
-      setTimeout(musicLevels, 2400);
+      if (trackGain) { const g = trackGain.gain; g.cancelScheduledValues(t); g.setTargetAtTime(TRACK_VOL * 0.25, t, 0.05); g.setTargetAtTime(musicOn ? TRACK_VOL : 0, t + 2.4, 0.6); }
       const env = (g, a, peak, hold, len) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + len); };
       // sub-bass impact that drops in pitch
       const sub = ac.createOscillator(); sub.type = 'sine';

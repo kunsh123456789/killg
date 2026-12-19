@@ -1427,24 +1427,8 @@ function updatePlayer(dt) {
     const o = pc.o.position, d = Math.hypot(o.x - p.x, o.z - p.z);
     if (d < best && o.y < 1.3) { best = d; p.eat = pc; }
   }
-  // a corpse that has been cut can be eaten too: what is left of it, or each half of one sawn in two
-  for (const e of enemies) {
-    if (!e.dead || e.exploded || !(e.halved || Object.keys(e.lost).length)) continue;
-    for (const g of corpseParts(e)) {
-      const o = g.getWorldPosition(_eatV), d = Math.hypot(o.x - p.x, o.z - p.z);
-      if (d < best && o.y < 1.3) { best = d; p.eat = { o: g, food: e.halved ? 40 : 60, corpse: e }; }
-    }
-  }
   if (p.eat && keys.KeyE && !p.eatHeld && !p.eating && !p.dead) eatPiece(p.eat);
   p.eatHeld = !!keys.KeyE;
-}
-const _eatV = new V3();
-// the edible parts of a cut corpse still in the world: the upper half (torso, arms, head) and the lower (hips, legs), or the whole remains
-function corpseParts(e) {
-  const out = [];
-  if (e.halved) { if (e.torso.parent) out.push(e.torso); if (e.hips.parent) out.push(e.hips); }
-  else if (e.hips.parent) out.push(e.hips);
-  return out;
 }
 // ---- eating: the piece is lifted to the mouth in the viewmodel, bitten three times, chewed and swallowed
 const EAT_T = 1.9, BITES = [0.5, 0.85, 1.2];
@@ -1456,8 +1440,7 @@ function safeClone(obj) {
 function eatPiece(pc) {
   const p = player;
   if (p.eating) return;
-  if (pc.corpse) eatCorpsePart(pc.corpse, pc.o); else { pieces.splice(pieces.indexOf(pc), 1); dyn.remove(pc.o); }
-  p.eat = null;
+  pieces.splice(pieces.indexOf(pc), 1); dyn.remove(pc.o); p.eat = null;
   // a copy of the actual body part, in the hands
   const food = safeClone(pc.o);
   food.position.set(0, 0, 0); food.quaternion.identity(); food.updateMatrixWorld(true);
@@ -1483,7 +1466,7 @@ function eatPiece(pc) {
   if (size.y >= size.x && size.y >= size.z) { inner.rotation.z = -Math.PI / 2; thick = Math.min(size.x, size.z); }
   else if (size.z >= size.x) { inner.rotation.y = Math.PI / 2; thick = Math.min(size.x, size.y); }
   else thick = Math.min(size.y, size.z);
-  const long = Math.max(size.x, size.y, size.z), k = (pc.corpse ? 0.42 : 0.27) / long;   // a half body is held bigger than a limb
+  const long = Math.max(size.x, size.y, size.z), k = 0.27 / long;
   const pivot = new THREE.Group(); pivot.add(inner); pivot.scale.setScalar(k);
   const hold = new THREE.Group(); hold.add(pivot); vm.add(hold);
   const L = vmArm(hold, -1); L.position.set(-0.07, -0.05, 0.07); L.rotation.set(0.15, -0.2, 0.6);
@@ -1496,13 +1479,6 @@ function eatPiece(pc) {
   p.eating = { t: 0, hold, pivot, cap, biteWorld, long, bites: 0, heal: pc.food, healed: 0 };
   tutorial.event('eat');
   AUDIO.squelch();
-}
-// take an eaten half (or the whole remains) of a corpse out of the world; once nothing is left the corpse is gone
-function eatCorpsePart(e, g) {
-  const inside = new Set(); g.traverse(o => inside.add(o));
-  for (let i = bleeders.length - 1; i >= 0; i--) if (inside.has(bleeders[i].obj)) bleeders.splice(i, 1);
-  g.removeFromParent();
-  if (!corpseParts(e).length) { e.root.visible = false; e.exploded = true; }
 }
 function updateEating(dt) {
   const p = player, e = p.eating; if (!e) return;
@@ -1721,11 +1697,11 @@ function updateFx(dt) {
 }
 
 // ============================================================ HUD
-const hud = { hp: $('hp'), hpbar: $('hpbar'), ammo: $('ammo'), wname: $('wname'), score: $('score'), kills: $('kills'), wave: $('wave'), left: $('left'), slots: $('slots'), vig: $('vig'), killmsg: $('killmsg'), feed: $('feed'), hint: $('hint'), eat: $('eatbox'), eatHp: $('eathp') };
+const hud = { hp: $('hp'), hpbar: $('hpbar'), ammo: $('ammo'), wname: $('wname'), score: $('score'), kills: $('kills'), wave: $('wave'), left: $('left'), slots: $('slots'), vig: $('vig'), killmsg: $('killmsg'), feed: $('feed'), hint: $('hint') };
 let lastHud = '', frames = 0;
 function updateHud() {
   const p = player, w = WEAPONS[p.wpn], alive = enemies.filter(e => !e.dead).length;
-  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, alive, locked, noLock, p.keys.blue, p.keys.red, p.eat ? p.eat.food : 0, !!p.eating, state].join('|');
+  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, alive, locked, noLock, p.keys.blue, p.keys.red, p.eat ? p.eat.food : 0].join('|');
   hud.vig.style.opacity = Math.min(1, hurt + (p.hp < 30 ? 0.35 + Math.sin(performance.now() / 150) * 0.1 : 0));
   if (sig === lastHud) return; lastHud = sig;
   hud.hp.textContent = Math.ceil(p.hp); hud.hpbar.style.width = p.hp + '%';
@@ -1734,11 +1710,7 @@ function updateHud() {
   hud.wave.textContent = `${kills} / ${enemies.length} kills`;
   hud.left.innerHTML = `<span class="key blue${p.keys.blue ? ' got' : ''}">White key</span><span class="key red${p.keys.red ? ' got' : ''}">Red key</span>`;
   hud.slots.innerHTML = WEAPONS.map((x, i) => i === p.wpn ? `<b>${i + 1}</b>` : `${i + 1}`).join(' · ');
-  if (state === 'play') hud.hint.textContent = !locked && !noLock ? 'Click to grab the mouse' : noLock && !locked ? 'Drag to aim · arrow keys turn' : '';
-  // the eat prompt: a big red key cap in the middle of the screen whenever something is in reach
-  const eat = state === 'play' && player.eat && !player.eating;
-  hud.eat.hidden = !eat;
-  if (eat) hud.eatHp.textContent = `+${player.eat.food}`;
+  if (state === 'play') hud.hint.textContent = !locked && !noLock ? 'Click to grab the mouse' : player.eat ? `E  Eat it  +${player.eat.food} health` : noLock && !locked ? 'Drag to aim · arrow keys turn' : '';
 }
 function killMsg(text, stay) {
   const k = hud.killmsg; k.textContent = text; k.classList.remove('show'); void k.offsetWidth; k.classList.add('show');
@@ -1803,7 +1775,6 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Digit') && state === 'play') { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
   if (e.code === 'KeyR' && (state === 'play' || state === 'dead' || state === 'done')) restart();
   if (e.code === 'KeyM') AUDIO.toggleMute();
-  if (e.code === 'KeyN') { const off = AUDIO.toggleMusic(); if (state === 'play') feed(off ? 'Music off' : 'Music on'); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
