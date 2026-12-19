@@ -1,6 +1,8 @@
-# Kill the Gaddis
+# SLAUGHTERHOUSE
 
 *You have been selected as an Avagad. Hunt. Kill. Destroy.*
+
+![SLAUGHTERHOUSE cover](art/cover.png)
 
 3D first-person arcade gore shooter built with Three.js, styled in black, white and sharp red. No build step; every texture, model and sound is generated in code.
 
@@ -28,12 +30,14 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | M | mute |
 
 ## Tutorial
-Starting a run puts full-screen red title cards over the game (Anton type). Each one lands with a low, scary bass hit: a sub-bass drop, a dark beating drone and a rumble. A card fills the screen for about 3 seconds, and there is a 2-second pause between cards:
+Starting a run puts full-screen red title cards over the game (Anton type). Each one lands with a low, scary bass hit: a sub-bass drop, a dark beating drone and a rumble, driven into a soft clipper so it carries on small speakers. The song ducks under it. A card fills the screen for about 3 seconds, and there is a 2-second pause between cards:
 
 1. **KILL**
 2. **PRESS 2 / SHOTGUN**: shrinks to a banner at the top and stays until you switch weapons.
 3. **SAW THEIR / CORPSE**: after your first kill. It stays until you cut a body with the chainsaw.
 4. **EAT / THEIR LIMBS**: stays until you eat a severed part.
+
+**GET THE / TWO KEYS** breaks in the first time you leave the start yard, whatever step you are on. Afterwards, the banner that was up comes back.
 
 It plays from the title and again on restart, until you have finished it once (`js/tutorial.js`).
 
@@ -88,3 +92,5 @@ The floor carries a GPU height-field fluid simulation (8 texels per metre over t
 - `tools/make_level.py`: builds the level and checks that every area and the key order are reachable
 - `js/audio.js`: synthesized WebAudio sound effects
 - `css/style.css`: HUD, title, disclaimer and results screens
+- `js/tutorial.js`: the red title-card tutorial
+- `art/cover.html`: the 4:3 cover poster, rendered to `art/cover.png` over a frame captured from the game (`art/frame.png`)

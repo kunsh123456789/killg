@@ -201,7 +201,16 @@ const AUDIO = (() => {
     // a low, scary hit for the tutorial cards: a sub-bass drop, a slow beating drone and a rumble that swells and dies
     dread() {
       if (!ac) return;
-      const t = ac.currentTime, out = ac.createGain(); out.gain.value = 1; out.connect(master);
+      const t = ac.currentTime, out = ac.createGain(); out.gain.value = 2.6;
+      // drive the bass into a soft clipper so it grows harmonics small speakers can play, then a limiter so it never cracks
+      const sh = ac.createWaveShaper(), curve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 2.2); }
+      sh.curve = curve; sh.oversample = '2x';
+      const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.25;
+      const post = ac.createGain(); post.gain.value = 1.5;
+      out.connect(sh); sh.connect(lim); lim.connect(post); post.connect(master);
+      // duck the song under the hit
+      if (trackGain) { const g = trackGain.gain; g.cancelScheduledValues(t); g.setTargetAtTime(TRACK_VOL * 0.25, t, 0.05); g.setTargetAtTime(musicOn ? TRACK_VOL : 0, t + 2.4, 0.6); }
       const env = (g, a, peak, hold, len) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + len); };
       // sub-bass impact that drops in pitch
       const sub = ac.createOscillator(); sub.type = 'sine';

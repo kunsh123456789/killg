@@ -1,4 +1,4 @@
-// KILL THE GADDIS: 3D arcade gore shooter (Three.js).
+// SLAUGHTERHOUSE: 3D arcade gore shooter (Three.js).
 // The Gaddis are a fictional faction from a friend's game. They do not refer to
 // the Gaddi people of Himachal Pradesh or any real community.
 import * as THREE from 'three';
@@ -1726,7 +1726,8 @@ function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
   try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
 }
-const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.dread() });
+const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.dread(),
+  leftStart: () => !!player && (player.x / CELL >= 15 || player.z / CELL >= 15) });  // out of the start yard
 let tutStarted = false;
 function startGame() {
   AUDIO.init(); AUDIO.music(true);
