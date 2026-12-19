@@ -21,7 +21,8 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | WASD | move (Shift = run) |
 | Mouse | aim (click the game to capture the mouse) |
 | Left click / Space | attack |
-| 1–2 / wheel | chainsaw · shotgun |
+| 1–2 / wheel | chainsaw · shotgun
+| E | eat a cut-off body part for health |
 | R | restart |
 | Esc | free the mouse |
 | M | mute |
@@ -56,6 +57,9 @@ Dead enemies go limp. Each body is a set of joints (pelvis, chest, head, shoulde
 
 ### Blood on the screen (`js/screenblood.js`)
 Blood that hits the camera is simulated as liquid on glass: each impact leaves a ragged blob, a fine spray and tapering streaks. Heavy beads run down the screen, wander slightly, swallow the smaller drops they meet and leave a thinning trail until they run out; light ones stick and dry. A shader turns the thickness into liquid with merged edges, refraction of the scene behind, colour that deepens with thickness and a specular glint.
+
+### Eating body parts
+Severed limbs, heads and other cut-off parts can be eaten for health. Stand near one and press **E**: the bigger the piece, the more it heals (8 to 35, up to 100 health). Eating spatters blood on the screen and on the floor.
 
 ## Sound
 - Recorded CC0 sounds from Freesound in `sounds/` (credits in `sounds/CREDITS.md`): four shotgun blasts and a pump, eight male screams and five pain grunts, gore splats and bone crunches, and a chainsaw built from two seamless loops (idle and cutting) that cross-fade as the blade bites, slowing slightly in meat. A random take is picked each time, with slight pitch variation.

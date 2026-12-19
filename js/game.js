@@ -634,7 +634,9 @@ function launch(obj, v) {
   obj.updateWorldMatrix(true, true);
   const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new V3()), size = box.getSize(new V3());
   const holder = new THREE.Group(); holder.position.copy(c); dyn.add(holder); holder.updateMatrixWorld(); holder.attach(obj);
-  pieces.push({ o: holder, v, av: new V3(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12)), r: clamp(Math.min(size.x, size.y, size.z) / 2, 0.04, 0.25), rest: false, bleed: 1 });
+  // severed body parts can be eaten for health: the bigger the piece, the more it heals
+  const food = clamp(Math.round(Math.max(size.x, size.y, size.z) * 28), 8, 35);
+  pieces.push({ o: holder, v, av: new V3(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12)), r: clamp(Math.min(size.x, size.y, size.z) / 2, 0.04, 0.25), rest: false, bleed: 1, food });
   if (pieces.length > 160) { const old = pieces.shift(); dyn.remove(old.o); }
 }
 function chunk(pos, dir, n, force, kind = 'meat') {
@@ -1411,6 +1413,28 @@ function updatePlayer(dt) {
     if (k.kind === 'keyRed') { p.keys.red = true; killMsg('Red key'); }
     dyn.remove(k.g); pickups.splice(i, 1); AUDIO.pickup();
   }
+  // the nearest severed body part within reach can be eaten
+  p.eat = null; let best = 1.6;
+  for (const pc of pieces) {
+    if (!pc.food || !pc.o.parent) continue;
+    const o = pc.o.position, d = Math.hypot(o.x - p.x, o.z - p.z);
+    if (d < best && o.y < 1.3) { best = d; p.eat = pc; }
+  }
+  if (p.eat && keys.KeyE && !p.eatHeld) eatPiece(p.eat);
+  p.eatHeld = !!keys.KeyE;
+}
+function eatPiece(pc) {
+  const p = player, heal = Math.min(pc.food, 100 - p.hp);
+  const at = pc.o.position.clone();
+  pieces.splice(pieces.indexOf(pc), 1); dyn.remove(pc.o); p.eat = null;
+  p.hp = Math.min(100, p.hp + pc.food);
+  feed(heal > 0 ? `Ate it. +${heal} health` : 'Ate it.');
+  AUDIO.crunch(); AUDIO.splat(); setTimeout(() => AUDIO.crunch(), 180);
+  // juice everywhere: on the lens, on your face, down onto the floor
+  screenSplat(4); p.blood = Math.min(1, p.blood + 0.35); shake = Math.max(shake, 0.12);
+  const mouth = new V3(p.x, EYE - 0.25, p.z).addScaledVector(camDir(0, 0), 0.35);
+  blood(mouth, new V3(0, -1, 0), 40, 2.5, 0.6); chunk(mouth, camDir(0, 0), 2, 1.5);
+  fluid.spill(p.x, p.z, 0.05, 0.3); fluid.spill(at.x, at.z, 0.03, 0.2);
 }
 
 // flow field toward the player (BFS over grid, 8-way, no corner cutting)
@@ -1595,7 +1619,7 @@ const hud = { hp: $('hp'), hpbar: $('hpbar'), ammo: $('ammo'), wname: $('wname')
 let lastHud = '', frames = 0;
 function updateHud() {
   const p = player, w = WEAPONS[p.wpn], alive = enemies.filter(e => !e.dead).length;
-  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, alive, locked, noLock, p.keys.blue, p.keys.red].join('|');
+  const sig = [Math.ceil(p.hp), w.name, w.ammo ? p.ammo[w.ammo] : '∞', score, kills, alive, locked, noLock, p.keys.blue, p.keys.red, p.eat ? p.eat.food : 0].join('|');
   hud.vig.style.opacity = Math.min(1, hurt + (p.hp < 30 ? 0.35 + Math.sin(performance.now() / 150) * 0.1 : 0));
   if (sig === lastHud) return; lastHud = sig;
   hud.hp.textContent = Math.ceil(p.hp); hud.hpbar.style.width = p.hp + '%';
@@ -1604,7 +1628,7 @@ function updateHud() {
   hud.wave.textContent = `${kills} / ${enemies.length} kills`;
   hud.left.innerHTML = `<span class="key blue${p.keys.blue ? ' got' : ''}">White key</span><span class="key red${p.keys.red ? ' got' : ''}">Red key</span>`;
   hud.slots.innerHTML = WEAPONS.map((x, i) => i === p.wpn ? `<b>${i + 1}</b>` : `${i + 1}`).join(' · ');
-  if (state === 'play') hud.hint.textContent = locked ? '' : (noLock ? 'Drag to aim · arrow keys turn' : 'Click to grab the mouse');
+  if (state === 'play') hud.hint.textContent = !locked && !noLock ? 'Click to grab the mouse' : player.eat ? `E  Eat it  +${player.eat.food} health` : noLock && !locked ? 'Drag to aim · arrow keys turn' : '';
 }
 function killMsg(text, stay) {
   const k = hud.killmsg; k.textContent = text; k.classList.remove('show'); void k.offsetWidth; k.classList.add('show');
