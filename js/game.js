@@ -1407,7 +1407,7 @@ function muzzle() { flashLight.intensity = 60; vmFlash.intensity = 8; }
 
 // ============================================================ update
 const keys = {};
-let mouseDown = false, locked = false, noLock = false, everLocked = false;
+let mouseDown = false, locked = false, noLock = false, everLocked = false, lockFails = 0, resumeWanted = false;
 
 function updatePlayer(dt) {
   const p = player;
@@ -1751,9 +1751,18 @@ function feed(text) {
 const titleEl = $('title');
 function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
-  // a refusal after the mouse was grabbed once is only the browser's cool-down after Esc: click to grab it again
-  const fail = () => { if (!everLocked) noLock = true; };
-  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(fail); } catch { fail(); }
+  // failures are counted by the pointerlockerror event; the promise is only caught so it isn't reported
+  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { lockFailed(); }
+}
+// Browsers refuse a grab for about a second after Esc, and on keys that don't count as a click.
+// That is retried on the next click. Only a page that never gets the mouse falls back to drag-to-aim.
+function lockFailed() {
+  if (!everLocked && ++lockFails >= 2) noLock = true;
+  if (resumeWanted && state === 'paused') {
+    resumeWanted = false;
+    if (noLock) { doResume(); return; }
+    const c = $('presumeTxt'); c.textContent = 'Click again to resume'; c.classList.add('warn');
+  }
 }
 
 // ============================================================ pause menu (Esc)
@@ -1775,19 +1784,25 @@ let pausedAt = 0;
 function showPausePage(sets) { $('pmain').hidden = sets; $('psets').hidden = !sets; (sets ? $('sVol') : $('resume')).focus(); }
 function pauseGame() {
   if (state !== 'play') return;
-  state = 'paused'; pausedAt = performance.now(); mouseDown = false;
+  state = 'paused'; pausedAt = performance.now(); mouseDown = false; resumeWanted = false;
+  const c = $('presumeTxt'); c.textContent = 'Click to resume'; c.classList.remove('warn');
   for (const k in keys) keys[k] = false;
   AUDIO.pause(true); $('pause').hidden = false; showPausePage(false);
   if (document.pointerLockElement) document.exitPointerLock();
 }
+// the game only carries on once the mouse is grabbed again, so it never resumes with a free cursor
 function resumeGame() {
   if (state !== 'paused') return;
-  $('pause').hidden = true; state = 'play'; AUDIO.pause(false); grabMouse();
+  if (noLock || locked) { doResume(); return; }
+  resumeWanted = true; grabMouse();
+}
+function doResume() {
+  resumeWanted = false; $('pause').hidden = true; state = 'play'; AUDIO.pause(false);
 }
 $('resume').addEventListener('click', resumeGame);
 $('psettings').addEventListener('click', () => showPausePage(true));
 $('pback').addEventListener('click', () => showPausePage(false));
-$('prestart').addEventListener('click', () => { $('pause').hidden = true; AUDIO.pause(false); restart(); grabMouse(); });
+$('prestart').addEventListener('click', () => { resumeWanted = false; $('pause').hidden = true; AUDIO.pause(false); restart(); grabMouse(); });
 // the level's areas, in cells [x0, y0, x1, y1]; the tutorial counts how many the player has been in
 const AREAS = [[1, 1, 14, 14], [16, 1, 34, 14], [36, 1, 46, 20], [1, 16, 34, 22], [1, 23, 14, 38], [16, 24, 34, 38], [36, 21, 46, 38]];
 const visited = new Set();
@@ -1809,10 +1824,10 @@ function showWarning() { AUDIO.init(); $('intro').hidden = true; $('disclaim').h
 $('start').addEventListener('click', showWarning);
 $('enter').addEventListener('click', startGame);
 $('again').addEventListener('click', () => { restart(); grabMouse(); });
-document.addEventListener('pointerlockerror', () => { noLock = true; });
+document.addEventListener('pointerlockerror', lockFailed);
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
-  if (locked) everLocked = true;
+  if (locked) { everLocked = true; lockFails = 0; if (resumeWanted && state === 'paused') doResume(); }
   if (!locked) { mouseDown = false; pauseGame(); }   // Esc frees the mouse: that is the pause key
 });
 renderer.domElement.addEventListener('mousedown', e => {
@@ -1841,7 +1856,8 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (state === 'play') pauseGame();
     // the Esc that just freed the mouse must not also close the menu
-    else if (state === 'paused' && performance.now() - pausedAt > 400) { if (!$('psets').hidden) showPausePage(false); else resumeGame(); }
+    // Esc can't grab the mouse (browsers don't count it as a click), so it only steps back out of Settings
+    else if (state === 'paused' && performance.now() - pausedAt > 400 && !$('psets').hidden) showPausePage(false);
   }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });

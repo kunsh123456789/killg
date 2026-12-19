@@ -92,6 +92,7 @@ button:hover, button:focus-visible { background: #fff; color: #000; outline: non
 #pause button { background: none; padding: 0; min-height: 44px; }
 #pause .kill { font: 400 clamp(130px, 30vh, 340px)/.82 'Anton', 'Impact', 'Arial Narrow', sans-serif; color: var(--red); text-transform: uppercase; letter-spacing: -.01em; margin-top: 4px; transition: text-shadow .12s; }
 #pause .kill:hover, #pause .kill:focus-visible { background: none; color: var(--red); text-shadow: 0 0 50px rgba(255,26,26,.6); }
+.presume.warn { color: var(--red); }
 .presume { margin: -4px 0 18px; font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--grey); }
 #pause .plink { position: relative; z-index: 1; font: 800 38px/1 var(--font); letter-spacing: -.03em; color: var(--white); }
 #pause .plink:hover, #pause .plink:focus-visible { background: none; color: var(--red); }
