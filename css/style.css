@@ -84,3 +84,13 @@ button:hover, button:focus-visible { background: #fff; color: #000; outline: non
 #tut.out { opacity: 0; transition: opacity .3s; }
 @keyframes tutShrink { from { opacity: 0; transform: scale(1.6); } to { opacity: 1; transform: none; } }
 @keyframes tutClear { 0% { opacity: 1; filter: none; } 30% { opacity: 1; filter: brightness(2.5); transform: scale(1.06); } 100% { opacity: 0; transform: scale(1.12); } }
+
+/* eat prompt: impossible to miss */
+#eatbox { position: absolute; left: 50%; top: 60%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 14px;
+  padding: 12px 22px 12px 12px; background: rgba(0,0,0,.72); border: 3px solid var(--red); color: #fff; z-index: 6;
+  font: 400 44px/1 Anton, Impact, sans-serif; letter-spacing: .02em; animation: eatPulse .9s ease-in-out infinite; }
+#eatbox[hidden] { display: none; }
+#eatbox .cap { display: grid; place-items: center; width: 64px; height: 64px; background: var(--red); color: #000; font-size: 46px; box-shadow: inset 0 -6px 0 rgba(0,0,0,.35); }
+#eatbox #eathp { color: var(--red); }
+#eatbox .hp { font: 700 16px/1 'Inter Tight', Helvetica, sans-serif; text-transform: uppercase; letter-spacing: .12em; color: #ccc; align-self: flex-end; padding-bottom: 6px; }
+@keyframes eatPulse { 50% { transform: translate(-50%, -50%) scale(1.06); box-shadow: 0 0 40px rgba(255,26,26,.55); } }
