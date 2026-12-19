@@ -234,7 +234,7 @@ for (let y = 0; y < MH; y++) {
     if (ch === 'B') spawn.enemies.push(['brute', wx, wz]);
     if (ch === 'h') spawn.pickups.push(['health', wx, wz]);
     if (ch === 's') spawn.pickups.push(['shells', wx, wz]);
-    if (ch === 'b') spawn.pickups.push(['bullets', wx, wz]);
+    if (ch === 'b') spawn.pickups.push(['shells', wx, wz]);
     if (ch === 'L') spawn.lamps.push([wx, wz]);
     if (ch === 'R') spawn.reds.push([wx, wz]);
     if (ch === 'Y') spawn.pickups.push(['keyBlue', wx, wz]);
@@ -485,7 +485,7 @@ function updatePools(dt) {
 
 const PMAX = 9000;
 const pGeo = new THREE.IcosahedronGeometry(1, 1);
-const pMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.05, emissive: 0x160000 });
+const pMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0, emissive: 0x2a0000, envMapIntensity: 0.15 });
 const pMesh = new THREE.InstancedMesh(pGeo, pMat, PMAX);
 pMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); pMesh.frustumCulled = false;
 pMesh.setColorAt(0, new THREE.Color()); scene.add(pMesh);
@@ -751,9 +751,7 @@ let player, enemies = [], pickups = [];
 let state = 'title', kills = 0, score = 0, combo = 0, comboT = 0, runTime = 0;
 let shake = 0, hurt = 0, kick = 0;
 const WEAPONS = [
-  { name: 'Fists', key: 'fists' },
   { name: 'Chainsaw', key: 'saw' },
-  { name: 'Pistol', key: 'pistol', ammo: 'bullets' },
   { name: 'Shotgun', key: 'shotgun', ammo: 'shells' },
 ];
 
@@ -806,7 +804,7 @@ function reset() {
   for (const d of wallDrips) { d.m.visible = false; d.len = d.max = 0; }
   P.life.fill(0); fluid.clear();
   const [px, pz] = spawn.player;
-  player = { x: px, z: pz, yaw: -Math.PI / 2, pitch: 0, hp: 100, bobT: 0, moving: 0, wpn: 0, cd: 0, animT: 9, ammo: { bullets: 80, shells: 24 },
+  player = { x: px, z: pz, yaw: -Math.PI / 2, pitch: 0, hp: 100, bobT: 0, moving: 0, wpn: 0, cd: 0, animT: 9, ammo: { shells: 30 },
     sawing: false, sawTick: 0, sawHit: 0, punchSide: 0, switchT: 0, blood: 0, dead: false, swayX: 0, swayY: 0, keys: {} };
   for (const d of doors) { d.lock = d.baseLock; d.open = 0; d.hold = 0; d.mesh.scale.y = 1; d.mesh.position.y = WALL_H / 2; }
   for (const [t, x, z] of spawn.enemies) spawnEnemy(t, x, z, false);
@@ -830,9 +828,10 @@ function finishLevel() {
 const ray = new THREE.Raycaster();
 function aliveRoots() { return enemies.filter(e => !e.dead).map(e => e.root); }
 function camDir(sx = 0, sy = 0) { return new V3(sx, sy, -1).normalize().applyQuaternion(camera.quaternion); }
-function shoot(dir, far) {
+function shoot(dir, far, corpses) {
   ray.set(camera.position, dir); ray.far = far; ray.camera = camera;
-  const hits = ray.intersectObjects([...staticTargets, ...aliveRoots()], true);
+  const roots = corpses ? enemies.filter(e => !e.exploded && e.root.visible).map(e => e.root) : aliveRoots();
+  const hits = ray.intersectObjects([...staticTargets, ...roots], true);
   for (const h of hits) { if (h.object.isSprite) continue; return h; }
   return null;
 }
@@ -843,7 +842,7 @@ function impact(h, dir) {
   dust(h.point, n, 6);
 }
 
-function flashEnemy(e) { e.hitFlash = 0.08; for (const m of e.mats) m.emissive.setRGB(0.5, 0, 0); }
+function flashEnemy(e) { e.hitFlash = 0.08; for (const m of e.mats) m.emissive.setRGB(0.12, 0, 0); }
 function bloodyClothes(e, amt) { e.topMat.color.lerp(new THREE.Color(0x6a0808), amt); }
 function addWound(e, h) {
   if (!h.obj || !h.obj.parent) return;
@@ -868,7 +867,7 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     total += h.dmg * mult;
     if (e.limb[h.part] !== undefined) e.limb[h.part] -= h.dmg;
     partCount[h.part] = (partCount[h.part] || 0) + 1;
-    if (weapon === 'pistol' || weapon === 'shotgun' || Math.random() < 0.25) addWound(e, h);
+    if (weapon !== 'shotgun' && Math.random() < 0.25) addWound(e, h);
     blood(h.point, dir, weapon === 'saw' ? 16 : 14, rnd(2.5, 6));
     blood(h.point, dir.clone().negate(), 5, 2);
   }
@@ -879,7 +878,7 @@ function damageEnemy(e, hits, weapon, dir, dist) {
   if (e.hp <= 0) return killEnemy(e, weapon, mainPart, dir, dist, total);
   // dismember limbs that are shot to pieces
   for (const part of ['armL', 'armR', 'legL', 'legR']) {
-    if (e.limb[part] <= 0 && !e.lost[part] && weapon !== 'fists') {
+    if (e.limb[part] <= 0 && !e.lost[part]) {
       dismember(e, part, dir, 4);
       if (part.startsWith('leg')) return killEnemy(e, weapon, part, dir, dist, total, true);
       killMsg(pick(['Disarmed!', 'Limb gone!', 'Armless!']));
@@ -910,7 +909,7 @@ function dismember(e, part, dir, force) {
   if (part === 'armR' && e.type === 'gunner') e.type = 'thug';
 }
 
-function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
+function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg, mode, gash) {
   e.dead = true; e.deathT = 0; e.pain = 0; e.atkT = 0; kills++;
   combo = comboT > 0 ? combo + 1 : 1; comboT = 3;
   score += 100 * combo;
@@ -920,13 +919,18 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
   const away = dir.clone().setY(0).normalize();
   let msg = null;
   if (weapon === 'saw') {
-    AUDIO.gore();
-    hangGuts(e.hips, e.torso.position.clone());
-    dismember(e, 'torso', away, 2.5);
-    chunk(chest, away, 14, 3); guts(chest, away, 2, 2); blood(chest, UP, 220, 6, 1);
-    fluid.spill(e.x, e.z, 0.15, 0.4);
-    screenSplat(dist < 2.5 ? 10 : 3); msg = pick(['Sawed in half!', 'Bisected!', 'Carved up!']);
-  } else if (weapon === 'shotgun' && (dist < 4.5 || dmg > 90)) {
+    AUDIO.gore(); screenSplat(dist < 2.5 ? 6 : 2);
+    if (mode === 'decap') { msg = pick(['Head sawn off!', 'Decapitated!']); blood(chest, UP, 80, 5, 0.5); }
+    else if (mode === 'leg') msg = 'Leg sawn off!';
+    else if (mode === 'gut') {
+      // belly opened: guts slide out of the gash and hang, the rest spills on the floor
+      const g = gash && gash.g.parent ? gash.g : null;
+      if (g) { const at = g.position.clone(); hangGuts(g.parent, at); }
+      guts(chest, away.clone().negate(), 3, 1.5); chunk(chest, away.clone().negate(), 8, 2);
+      blood(chest, away.clone().negate().add(UP), 160, 5, 1); fluid.spill(e.x, e.z, 0.2, 0.5);
+      msg = pick(['Gutted!', 'Opened up!', 'Disembowelled!']);
+    } else { blood(chest, UP, 60, 4); msg = pick(['Bled out!', 'Carved up!']); }
+  } else if (weapon === 'shotgun' && (dist < 1.4 || dmg > 280)) {
     AUDIO.gore();
     for (const p of ['head', 'armL', 'armR']) dismember(e, p, away, 7);
     dismember(e, 'torso', away, 5);
@@ -936,7 +940,15 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
     blood(chest, away, 380, 8, 1.2); fluid.spill(e.x + away.x, e.z + away.z, 0.35, 0.7);
     if (dist < 3) screenSplat(12);
     msg = pick(['Splattered!', 'Gibbed!', 'Pulped!']);
-  } else if (part === 'head' && weapon !== 'fists') {
+  } else if (weapon === 'shotgun' && dist < 4 && part !== 'torso') {
+    // the part that took most of the blast comes off
+    AUDIO.gore();
+    if (part === 'head') { const hp = new V3(); e.head.getWorldPosition(hp); e.neck.visible = false; e.lost.head = true; chunk(hp, away, 14, 5, 'skull'); blood(hp, away, 220, 8, 0.7);
+      const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(e.neck.position); e.torso.add(stump);
+      bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 6, rate: 110, force: 4.5 }); msg = pick(['Head blown off!', 'Skull pulped!']); }
+    else { dismember(e, part, away, 7); blood(chest, away, 120, 6); msg = pick(['Limb blown off!', 'Shredded!']); }
+    if (dist < 2.5) screenSplat(6);
+  } else if (part === 'head') {
     AUDIO.gore();
     const hp = new V3(); e.head.getWorldPosition(hp);
     e.neck.visible = false; e.lost.head = true;
@@ -944,12 +956,6 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg) {
     const stump = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); stump.position.copy(e.neck.position); e.torso.add(stump);
     bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 6, rate: 110, force: 4.5 });
     msg = pick(['Headshot!', 'Head popped!', 'Brains out!']);
-  } else if (weapon === 'fists') {
-    AUDIO.rip();
-    const toward = away.clone().negate();
-    if (Math.random() < 0.6 || e.lost.armL && e.lost.armR) { dismember(e, 'head', toward, 3); msg = pick(['Head ripped off!', 'Decapitated!']); }
-    else { const side = e.lost.armL ? 'armR' : (e.lost.armR ? 'armL' : pick(['armL', 'armR'])); dismember(e, side, toward, 3); blood(chest, toward, 120, 4); msg = pick(['Arm torn off!', 'Ripped apart!']); }
-    screenSplat(7); player.blood = 1;
   } else {
     AUDIO.splat(); if (Math.random() < 0.7) AUDIO.scream();
     blood(chest, away, 110, 4.5); blood(chest, away.clone().negate(), 40, 2.5);
@@ -972,6 +978,160 @@ function damagePlayer(d) {
     killMsg('You are dead', true);
     $('hint').textContent = 'Click or press R to restart';
   }
+}
+
+// ---- wounds: shotgun pellet holes and blast cavities, fixed to the body part they hit
+const HOLE_CORE = new THREE.MeshStandardMaterial({ color: 0x0c0000, roughness: 0.25 });
+const RING_GEO = new THREE.TorusGeometry(1, 0.42, 6, 12);
+const CORE_GEO = new THREE.SphereGeometry(1, 10, 8);
+function attachAt(e, obj, point, normal, mesh) {
+  const parent = obj.parent; if (!parent) return null;
+  parent.add(mesh); mesh.position.copy(parent.worldToLocal(point.clone().addScaledVector(normal, -0.004)));
+  const ws = parent.getWorldScale(new V3()).x; mesh.scale.multiplyScalar(1 / ws);
+  mesh.lookAt(point.clone().add(normal));
+  mesh.traverse(m => { m.userData.enemy = e; m.userData.part = obj.userData.part; });
+  e.wounds.push(mesh); if (e.wounds.length > 70) { const o = e.wounds.shift(); o.parent && o.parent.remove(o); }
+  return mesh;
+}
+function addHole(e, h, size) {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(CORE_GEO, HOLE_CORE); core.scale.set(size, size, size * 0.6); g.add(core);
+  const ring = new THREE.Mesh(RING_GEO, pick(MEAT_MATS)); ring.scale.set(size * 1.25, size * 1.25, size * 0.9); g.add(ring);
+  g.scale.setScalar(1);
+  attachAt(e, h.obj, h.point, h.normal, g);
+  bleeders.push({ obj: core, dir: new V3(0, 0, 1), t: rnd(2, 5), rate: 6, force: 0.35 });
+}
+// a big ragged crater from a point-blank blast: torn flesh, bone showing
+function addCavity(e, h, size) {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(CORE_GEO, HOLE_CORE); core.scale.set(size, size * 0.8, size * 0.7); g.add(core);
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + rnd(-0.3, 0.3), m = new THREE.Mesh(pick(CHUNK_GEOS), pick(MEAT_MATS));
+    m.position.set(Math.cos(a) * size * 0.95, Math.sin(a) * size * 0.8, rnd(-0.01, 0.01)); m.scale.setScalar(size * rnd(4, 7)); g.add(m);
+  }
+  if (h.part === 'torso' || h.part === 'head') for (let i = 0; i < 3; i++) {
+    const b = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); b.rotation.z = Math.PI / 2 + rnd(-0.3, 0.3); b.position.set(rnd(-0.3, 0.3) * size, (i - 1) * size * 0.45, -size * 0.2); b.scale.set(0.7, size * 9, 0.7); g.add(b);
+  }
+  attachAt(e, h.obj, h.point, h.normal, g);
+  bleeders.push({ obj: core, dir: new V3(0, 0, 1), t: 6, rate: 70, force: 1.6, hr: 1.8 });
+}
+
+// ---- shotgun: every pellet leaves a hole; close blasts crater, blow parts off, throw the body
+function shotgunHit(e, hits, dir, dist) {
+  const wasDead = e.dead, close = dist < 3.2;
+  const byPart = {};
+  for (const h of hits) {
+    (byPart[h.part] ||= []).push(h);
+    addHole(e, h, close ? rnd(0.016, 0.024) : rnd(0.01, 0.016));
+    // exit spray: blood and bits blown out the far side, onto whatever is behind
+    blood(h.point, h.pdir, close ? 14 : 6, close ? 9 : 6, 0.25);
+    blood(h.point, h.pdir.clone().negate(), 3, 2, 0.6);
+  }
+  if (close) {
+    const [part, hs] = Object.entries(byPart).sort((a, b) => b[1].length - a[1].length)[0];
+    if (hs.length >= 3) {
+      const c = hs[0];
+      addCavity(e, c, Math.min(0.09, 0.035 + hs.length * 0.008));
+      chunk(c.point.clone().addScaledVector(dir, 0.25), dir, 3 + hs.length, 6);
+      blood(c.point, dir, 60, 10, 0.35);
+      fluid.spill(e.x + dir.x * 1.5, e.z + dir.z * 1.5, 0.08, 0.5);
+    }
+  }
+  if (wasDead) { // shooting a corpse
+    const push = Math.min(4, hits.length * 0.35) * (close ? 1.5 : 0.6);
+    e.flyV = (e.flyV || new V3()).addScaledVector(dir.clone().setY(0).normalize(), push);
+    AUDIO.splat(); return;
+  }
+  damageEnemy(e, hits, 'shotgun', dir, dist);
+  if (e.dead && !e.exploded) {
+    const k = Math.min(1, hits.length / 10) * (close ? 1 : 0.5);
+    e.flyV = dir.clone().setY(0).normalize().multiplyScalar(2 + 7 * k);
+    e.fallDir = -1;
+  }
+}
+
+// ---- chainsaw: the blade bites into whatever part it is held against and digs in
+const GASH_MAT = new THREE.MeshStandardMaterial({ color: 0x2a0000, roughness: 0.2, emissive: 0x0a0000 });
+const TOUGH = { head: 1.3, armL: 1.0, armR: 1.0, legL: 1.3, legR: 1.3, torso: 2.6 };
+function sawTarget() {
+  for (const [sx, sy] of [[0, 0], [0.05, 0], [-0.05, 0], [0, -0.06], [0, 0.05]]) {
+    const dir = camDir(sx, sy), h = shoot(dir, 2.15, true);
+    if (h && h.object.userData.enemy) {
+      const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
+      return { e: h.object.userData.enemy, part: h.object.userData.part, point: h.point, dir, obj: h.object, normal: n };
+    }
+  }
+  return null;
+}
+function newGash(e, h) {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(CORE_GEO, GASH_MAT); g.add(core);
+  const lipA = new THREE.Mesh(CORE_GEO, pick(MEAT_MATS)), lipB = new THREE.Mesh(CORE_GEO, pick(MEAT_MATS)); g.add(lipA, lipB);
+  attachAt(e, h.obj, h.point, h.normal, g);
+  g.rotation.z += rnd(-0.25, 0.25);
+  const gash = { g, core, lipA, lipB, depth: 0, extras: 0, local: g.position.clone() };
+  sizeGash(gash);
+  return gash;
+}
+function sizeGash(c) {
+  const d = Math.min(1.6, c.depth), len = 0.035 + d * 0.07, w = 0.008 + d * 0.016;
+  c.core.scale.set(len, w, 0.01 + d * 0.05);
+  c.lipA.scale.set(len * 1.05, w * 0.55, 0.012 + d * 0.02); c.lipA.position.y = w * 0.95;
+  c.lipB.scale.set(len * 1.05, w * 0.55, 0.012 + d * 0.02); c.lipB.position.y = -w * 0.95;
+}
+function sawTick(dt) {
+  const p = player, h = sawTarget();
+  if (!h) { p.cut = null; return; }
+  const e = h.e, part = h.part, wasDead = e.dead;
+  if (e.lost[part] || (part === 'torso' && e.lost.torso)) return;
+  // continue the current gash if the blade is still on the same spot, otherwise open a new one
+  let c = p.cut;
+  if (c && c.e === e && c.part === part && c.gash.g.parent) {
+    const lp = c.gash.g.parent.worldToLocal(h.point.clone());
+    if (lp.distanceTo(c.gash.local) * c.gash.g.parent.getWorldScale(new V3()).x > 0.07) { c.gash = newGash(e, h); c.gash.depth = c.depth * 0.5; }
+  } else { c = p.cut = { e, part, depth: e.cutDepth?.[part] || 0, gash: newGash(e, h) }; }
+  const tough = TOUGH[part] * (e.type === 'brute' ? 1.6 : 1) * (wasDead ? 0.7 : 1);
+  c.depth += dt / tough; c.gash.depth = Math.max(c.gash.depth, c.depth); sizeGash(c.gash);
+  (e.cutDepth ||= {})[part] = c.depth;
+  // bone and ribs start to show as the blade goes deeper
+  if (c.depth > 0.45 && c.gash.extras < (part === 'torso' ? 3 : 1)) {
+    const b = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); b.rotation.z = Math.PI / 2; b.position.set(0, (c.gash.extras - 1) * 0.012, -0.01); b.scale.set(0.5, 0.6, 0.5); c.gash.g.add(b); c.gash.extras++;
+  }
+  // blood and meat thrown back along the chain, toward you
+  const back = h.dir.clone().negate();
+  const side = new V3(-back.z, 0, back.x).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
+  blood(h.point, side.add(back.clone().multiplyScalar(0.35)).add(new V3(0, 0.4, 0)), 9, rnd(2.5, 4.5), 0.5);
+  blood(h.point, new V3(rnd(-1, 1), -0.3, rnd(-1, 1)), 5, 1.5, 0.4);
+  if (Math.random() < 0.25) chunk(h.point, back, 1, 2.5);
+  if (Math.random() < 0.18) screenSplat(1);
+  p.sawHit = 0.12; p.blood = Math.min(1, p.blood + 0.04); shake = Math.max(shake, 0.22);
+  if (!wasDead) {
+    // pinned on the blade: can't fight back, thrashes and screams
+    if (e.state === 'idle') e.state = 'chase';
+    e.pain = 0.2; e.sawed = 0.2; e.atkT = 0; e.painPart = part; e.mouthOpen = 1;
+    e.hp -= dt * 14; bloodyClothes(e, 0.006);
+    if (Math.random() < 0.06) AUDIO.scream();
+    move(p, (e.x - p.x) * 0.01, (e.z - p.z) * 0.01, P_RAD);
+  }
+  // cut through
+  if (c.depth >= 1 && part !== 'torso') {
+    const away = h.dir.clone().setY(0).normalize();
+    dismember(e, part, away, 2); AUDIO.gore(); blood(h.point, back, 50, 5, 0.8);
+    if (!wasDead) {
+      if (part === 'head') killEnemy(e, 'saw', 'head', away, 1.5, 999, false, 'decap');
+      else if (part.startsWith('leg')) killEnemy(e, 'saw', part, away, 1.5, 999, true, 'leg');
+      else { killMsg(pick(['Arm sawn off!', 'Disarmed!'])); AUDIO.scream(); e.pain = 0.6; }
+    }
+    p.cut = null; return;
+  }
+  if (part === 'torso') {
+    if (!wasDead && (c.depth >= 1 || e.hp <= 0)) killEnemy(e, 'saw', 'torso', h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'gut', c.gash);
+    else if (wasDead && c.depth >= 2.2) {
+      const away = h.dir.clone().setY(0).normalize();
+      hangGuts(e.hips, e.torso.position.clone()); dismember(e, 'torso', away, 1.5); AUDIO.gore();
+      blood(h.point, UP, 120, 5, 1); killMsg('Sawn in half!'); p.cut = null;
+    }
+  } else if (!wasDead && e.hp <= 0) killEnemy(e, 'saw', part, h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'bleed');
 }
 
 function meleeTarget(range) {
@@ -1010,10 +1170,6 @@ function vmArm(parent, side) {
   return a;
 }
 const W = {};
-{ // fists
-  const g = new THREE.Group(); vm.add(g);
-  W.fists = { g, L: vmArm(g, -1), R: vmArm(g, 1) };
-}
 { // chainsaw
   const g = new THREE.Group(); vm.add(g);
   const orange = new THREE.MeshStandardMaterial({ color: 0xd8661a, roughness: 0.45 });
@@ -1036,18 +1192,6 @@ const W = {};
   const R = vmArm(g, 1); R.position.set(0.02, -0.02, 0.24);
   W.saw = { g, body, bar, steel, chainTex, chainMat };
 }
-{ // pistol
-  const g = new THREE.Group(); vm.add(g);
-  const metal = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.3, metalness: 0.85 });
-  const slide = new THREE.Group(); g.add(slide);
-  vmMesh(new THREE.BoxGeometry(0.045, 0.05, 0.24), metal, slide, 0, 0.03, -0.08);
-  vmMesh(new THREE.BoxGeometry(0.008, 0.012, 0.01), metal, slide, 0, 0.06, -0.19);
-  vmMesh(new THREE.BoxGeometry(0.04, 0.03, 0.2), metal, g, 0, -0.005, -0.06);
-  const grip = vmMesh(new THREE.BoxGeometry(0.04, 0.12, 0.06), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 }), g, 0, -0.07, 0.01); grip.rotation.x = 0.25;
-  const R = vmArm(g, 1); R.position.set(0, -0.06, 0.05);
-  const fl = new THREE.Sprite(flashMat()); fl.scale.set(0.25, 0.25, 0.25); fl.position.set(0, 0.03, -0.24); fl.visible = false; g.add(fl);
-  W.pistol = { g, slide, fl };
-}
 { // shotgun
   const g = new THREE.Group(); vm.add(g);
   const metal = new THREE.MeshStandardMaterial({ color: 0x232428, roughness: 0.3, metalness: 0.9 });
@@ -1062,7 +1206,7 @@ const W = {};
   const fl = new THREE.Sprite(flashMat()); fl.scale.set(0.5, 0.5, 0.5); fl.position.set(0, 0.02, -0.68); fl.visible = false; g.add(fl);
   W.shotgun = { g, pump, fl };
 }
-const W_BASE = { fists: [0, -0.24, -0.55], saw: [0.3, -0.4, -0.6], pistol: [0.22, -0.24, -0.55], shotgun: [0.17, -0.27, -0.5] };
+const W_BASE = { saw: [0.3, -0.4, -0.6], shotgun: [0.17, -0.27, -0.5] };
 function showWeapon(i) { WEAPONS.forEach((w, k) => { W[w.key].g.visible = k === i; }); }
 function selectWeapon(n) {
   if (n === player.wpn || player.switchT > 0 || player.dead) return;
@@ -1082,26 +1226,15 @@ function updateViewmodel(dt) {
   const g = W[key].g;
   g.position.set(ox, oy, oz); g.rotation.set(0, 0, 0);
   if (key === 'saw') { g.rotation.y = 0.22; g.rotation.x = 0.12; }
-  if (key === 'fists') {
-    const k = t < 0.08 ? t / 0.08 : t < 0.3 ? 1 - (t - 0.08) / 0.22 : 0;
-    const idle = Math.sin(performance.now() / 400) * 0.008;
-    const L = W.fists.L, R = W.fists.R;
-    L.position.set(-0.24, idle, 0); L.rotation.set(0.15, 0.25, 0.3);
-    R.position.set(0.24, -idle, 0); R.rotation.set(0.15, -0.25, -0.3);
-    const a = p.punchSide ? R : L, s = p.punchSide ? 1 : -1;
-    a.position.x += -s * 0.13 * k; a.position.y += 0.06 * k; a.position.z -= 0.32 * k; a.rotation.y += s * 0.25 * k;
-  } else if (key === 'saw') {
-    const j = p.sawing ? 0.008 : 0.003;
+  if (key === 'saw') {
+    // judders hard and bogs down while biting into a body
+    const j = p.sawHit > 0 ? 0.02 : p.sawing ? 0.008 : 0.003;
     W.saw.body.position.set(rnd(-j, j), rnd(-j, j), 0);
     if (p.sawing) { g.position.z -= 0.1; g.position.y += 0.06; g.rotation.x = 0.2; }
-    W.saw.chainTex.offset.x -= dt * (p.sawing ? 14 : 2);
+    if (p.sawHit > 0) { g.position.z -= 0.08 + (p.cut ? Math.min(0.12, p.cut.depth * 0.08) : 0); g.rotation.z = rnd(-0.04, 0.04); }
+    W.saw.chainTex.offset.x -= dt * (p.sawHit > 0 ? 6 : p.sawing ? 14 : 2);
     W.saw.steel.color.setRGB(0.66, 0.69, 0.72).lerp(new THREE.Color(0x500000), p.blood * 0.8);
     W.saw.chainMat.color.setRGB(1, 1, 1).lerp(new THREE.Color(0x700000), p.blood);
-  } else if (key === 'pistol') {
-    const r = t < 0.12 ? 1 - t / 0.12 : 0;
-    g.rotation.x = r * 0.35; g.position.z += r * 0.05;
-    W.pistol.slide.position.z = t < 0.08 ? 0.04 : 0;
-    W.pistol.fl.visible = t < 0.05; W.pistol.fl.material.rotation = Math.random() * 6;
   } else if (key === 'shotgun') {
     const r = t < 0.15 ? 1 - t / 0.15 : 0;
     g.rotation.x = r * 0.4; g.position.z += r * 0.09;
@@ -1122,49 +1255,31 @@ function updateWeapon(dt) {
   if (w.key === 'saw') {
     if (firing) {
       p.sawing = true; p.sawTick -= dt; shake = Math.max(shake, 0.05);
-      if (p.sawTick <= 0) {
-        p.sawTick = 0.07;
-        const h = meleeTarget(2.1);
-        if (h) {
-          damageEnemy(h.e, [{ part: h.part, dmg: rnd(8, 12), point: h.point, obj: h.obj }], 'saw', h.dir, 1.5);
-          p.sawHit = 0.15; p.blood = Math.min(1, p.blood + 0.05); shake = Math.max(shake, 0.25);
-          if (Math.random() < 0.3) screenSplat(1);
-          if (!h.e.dead) move(p, (h.e.x - p.x) * 0.02, (h.e.z - p.z) * 0.02, P_RAD);
-        }
-      }
-    }
+      if (p.sawTick <= 0) { p.sawTick = 0.05; sawTick(0.05); }
+    } else p.cut = null;
     AUDIO.saw(true, p.sawHit > 0);
     return;
   }
   AUDIO.saw(false, false);
   if (!firing || p.cd > 0) return;
-  if (w.key === 'fists') {
-    p.cd = 0.38; p.animT = 0; p.punchSide ^= 1;
-    const h = meleeTarget(2.0);
-    if (h) {
-      damageEnemy(h.e, [{ part: h.part, dmg: rnd(20, 30), point: h.point, obj: h.obj }], 'fists', h.dir, 1.5);
-      p.blood = Math.min(1, p.blood + 0.12); shake = Math.max(shake, 0.2); AUDIO.punch(true);
-      if (!h.e.dead) move(h.e, h.dir.x * 0.25, h.dir.z * 0.25, E_RAD);
-    } else AUDIO.punch(false);
-  } else if (w.key === 'pistol') {
-    if (p.ammo.bullets <= 0) { p.cd = 0.3; AUDIO.swing(); return; }
-    p.ammo.bullets--; p.cd = 0.24; p.animT = 0; kick = 0.02; muzzle(); AUDIO.pistol();
-    const dir = camDir(rnd(-0.008, 0.008), rnd(-0.008, 0.008)), h = shoot(dir, 80);
-    if (h && h.object.userData.enemy) damageEnemy(h.object.userData.enemy, [{ part: h.object.userData.part, dmg: rnd(20, 28), point: h.point, obj: h.object }], 'pistol', dir, h.distance);
-    else if (h) impact(h, dir);
-  } else if (w.key === 'shotgun') {
+  if (w.key === 'shotgun') {
     if (p.ammo.shells <= 0) { p.cd = 0.3; AUDIO.swing(); return; }
-    p.ammo.shells--; p.cd = 0.9; p.animT = 0; kick = 0.06; shake = Math.max(shake, 0.3); muzzle(); AUDIO.shotgun();
+    p.ammo.shells--; p.cd = 0.9; p.animT = 0; kick = 0.07; shake = Math.max(shake, 0.35); muzzle(); AUDIO.shotgun();
     setTimeout(() => AUDIO.pump(), 380);
     const per = new Map();
-    for (let i = 0; i < 10; i++) {
-      const dir = camDir(rnd(-0.075, 0.075), rnd(-0.06, 0.06)), h = shoot(dir, 50);
+    for (let i = 0; i < 12; i++) {
+      // pellets: tighter core, wider fringe
+      const r0 = Math.random() < 0.6 ? 0.035 : 0.075, a = rnd(0, 7), q = Math.sqrt(Math.random()) * r0;
+      const dir = camDir(Math.cos(a) * q, Math.sin(a) * q * 0.85), h = shoot(dir, 50, true);
       if (!h) continue;
       const e = h.object.userData.enemy;
-      if (e) { if (!per.has(e)) per.set(e, { hits: [], dir, d: h.distance }); per.get(e).hits.push({ part: h.object.userData.part, dmg: rnd(11, 16), point: h.point, obj: h.object }); }
-      else impact(h, dir);
+      if (e) {
+        if (!per.has(e)) per.set(e, { hits: [], dir: camDir(), d: h.distance });
+        const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dir.clone().negate();
+        per.get(e).hits.push({ part: h.object.userData.part, dmg: rnd(10, 15) * (h.distance < 4 ? 1.25 : h.distance > 12 ? 0.6 : 1), point: h.point, obj: h.object, normal: n, pdir: dir });
+      } else impact(h, dir);
     }
-    for (const [e, r] of per) damageEnemy(e, r.hits, 'shotgun', r.dir, r.d);
+    for (const [e, r] of per) shotgunHit(e, r.hits, r.dir, r.d);
   }
 }
 function muzzle() { flashLight.intensity = 60; vmFlash.intensity = 8; }
@@ -1201,7 +1316,6 @@ function updatePlayer(dt) {
     if (Math.hypot(k.x - p.x, k.z - p.z) > 1) continue;
     if (k.kind === 'health') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 25); feed('+25 health'); }
     if (k.kind === 'shells') { p.ammo.shells += 10; feed('+10 shells'); }
-    if (k.kind === 'bullets') { p.ammo.bullets += 30; feed('+30 bullets'); }
     if (k.kind === 'keyBlue') { p.keys.blue = true; killMsg('White key'); }
     if (k.kind === 'keyRed') { p.keys.red = true; killMsg('Red key'); }
     dyn.remove(k.g); pickups.splice(i, 1); AUDIO.pickup();
@@ -1267,7 +1381,12 @@ function updateEnemies(dt) {
     const face = Math.atan2(dx, dz);
     let dy = face - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.yaw += dy * Math.min(1, dt * 10);
     e.root.rotation.y = e.yaw;
-    if (e.pain > 0) { e.pain -= dt; animate(e, dt, 0); continue; }
+    if (e.pain > 0) {
+      e.pain -= dt; animate(e, dt, 0);
+      if (e.sawed > 0) { e.sawed -= dt; e.root.rotation.y += rnd(-0.15, 0.15); e.root.position.x = e.x + rnd(-0.03, 0.03); e.root.position.z = e.z + rnd(-0.03, 0.03);
+        if (!e.lost.armL) e.armL.sh.rotation.x = -1.2 + rnd(-0.6, 0.6); if (!e.lost.armR) e.armR.sh.rotation.x = -1.4 + rnd(-0.6, 0.6); if (!e.lost.head) e.neck.rotation.x = -0.5 + rnd(-0.2, 0.2); }
+      continue;
+    }
     if (p.dead) { animate(e, dt, 0); continue; }
     if (e.atkT > 0) {
       e.atkT -= dt;
@@ -1363,6 +1482,15 @@ function animate(e, dt, speed) {
 }
 function animateDeath(e, dt) {
   e.deathT += dt;
+  if (e.flyV && e.flyV.lengthSq() > 0.01) {
+    const ox = e.x, oz = e.z;
+    move(e, e.flyV.x * dt, e.flyV.z * dt, E_RAD);
+    if (Math.abs(e.x - ox) < Math.abs(e.flyV.x * dt) * 0.5) e.flyV.x *= -0.2;
+    if (Math.abs(e.z - oz) < Math.abs(e.flyV.z * dt) * 0.5) e.flyV.z *= -0.2;
+    e.flyV.multiplyScalar(Math.pow(e.root.position.y > 0.05 || e.deathT < 0.5 ? 0.3 : 0.005, dt));
+    e.root.position.x = e.x; e.root.position.z = e.z;
+    if (Math.random() < 0.5) fluid.spill(e.x, e.z, 0.01, 0.15);
+  }
   const L = e.lost, buckle = Math.min(1, e.deathT / 0.25);
   const k = Math.max(0, Math.min(1, (e.deathT - 0.12) / 0.55)), ease = k * k;
   e.root.rotation.x = e.fallDir * ease * Math.PI / 2 * 0.96;
@@ -1425,7 +1553,7 @@ function grabMouse() {
   try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
 }
 function startGame() {
-  AUDIO.init();
+  AUDIO.init(); AUDIO.music(true);
   if (state === 'title' || state === 'paused') { state = 'play'; titleEl.hidden = true; $('hud').hidden = false; }
   grabMouse();
 }
@@ -1501,4 +1629,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { V3, keys, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
+window.__game = { V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
