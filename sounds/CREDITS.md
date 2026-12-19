@@ -35,5 +35,15 @@ All recordings are from [Freesound](https://freesound.org) under **CC0 1.0** (pu
 | crunch | [bone break_1.wav](https://freesound.org/s/630593/) | Vinni_R |
 | crunch | [bone break_5.wav](https://freesound.org/s/630594/) | Vinni_R |
 | crunch | [BreakingNeck.wav](https://freesound.org/s/144159/) | cinevid |
+| bite | [Biting Food](https://freesound.org/s/700417/) | FaKexxChaos |
+| bite | [Apple Bite](https://freesound.org/s/250106/) | phatcorns |
+| bite | [apple - bite 01.wav](https://freesound.org/s/398756/) | Anthousai |
+| chew | [Eating a Wet Food](https://freesound.org/s/842099/) | Benthran |
+| chew | [Disgusting Chewing.wav](https://freesound.org/s/447916/) | Breviceps |
+| chew | [Soft Chicken Chomp 4](https://freesound.org/s/723601/) | R1nkata |
+| squelch | [Squelching SFX [3]](https://freesound.org/s/649977/) | SoundDesignForYou |
+| squelch | [Squelching SFX [10]](https://freesound.org/s/649968/) | SoundDesignForYou |
+| gulp | [Gulp - Hard Swallow](https://freesound.org/s/531755/) | magnuswaker |
+| gulp | [Gulp, single swallow.mp3](https://freesound.org/s/693249/) | UnderASpell |
 
 Files were trimmed, level-normalised and converted to mono; the two chainsaw files are cross-faded loops cut from the idle and cutting recordings.

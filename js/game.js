@@ -782,6 +782,7 @@ function reset() {
   for (const d of wallDrips) { d.m.visible = false; d.len = d.max = 0; }
   P.life.fill(0); fluid.clear();
   const [px, pz] = spawn.player;
+  if (player && player.eating) vm.remove(player.eating.hold);
   player = { x: px, z: pz, yaw: -Math.PI / 2, pitch: 0, hp: 100, bobT: 0, moving: 0, wpn: 0, cd: 0, animT: 9, ammo: { shells: 30 },
     sawing: false, sawTick: 0, sawHit: 0, punchSide: 0, switchT: 0, blood: 0, dead: false, swayX: 0, swayY: 0, keys: {} };
   for (const d of doors) { d.lock = d.baseLock; d.open = 0; d.hold = 0; d.mesh.scale.y = 1; d.mesh.position.y = WALL_H / 2; }
@@ -1318,6 +1319,7 @@ function updateViewmodel(dt) {
   const [ox, oy, oz] = W_BASE[key];
   const g = W[key].g;
   g.position.set(ox, oy, oz); g.rotation.set(0, 0, 0);
+  if (p.eating) { const k = Math.min(1, p.eating.t / 0.2, (EAT_T - p.eating.t) / 0.2); g.position.y -= 0.7 * Math.max(0, k); }
   if (key === 'saw') { g.rotation.y = 0.22; g.rotation.x = 0.12; }
   if (key === 'saw') {
     // judders hard and bogs down while biting into a body
@@ -1343,6 +1345,8 @@ function updateWeapon(dt) {
   p.cd -= dt; p.animT += dt; p.sawHit -= dt; p.blood = Math.max(0, p.blood - dt * 0.02);
   const w = WEAPONS[p.wpn];
   p.sawing = false;
+  updateEating(dt);
+  if (p.eating) { AUDIO.saw(w.key === 'saw', false); p.cut = null; return; }
   if (p.switchT > 0) { p.switchT -= dt; AUDIO.saw(w.key === 'saw', false); return; }
   const firing = mouseDown || keys.Space || keys.ControlLeft;
   if (w.key === 'saw') {
@@ -1420,21 +1424,95 @@ function updatePlayer(dt) {
     const o = pc.o.position, d = Math.hypot(o.x - p.x, o.z - p.z);
     if (d < best && o.y < 1.3) { best = d; p.eat = pc; }
   }
-  if (p.eat && keys.KeyE && !p.eatHeld) eatPiece(p.eat);
+  if (p.eat && keys.KeyE && !p.eatHeld && !p.eating && !p.dead) eatPiece(p.eat);
   p.eatHeld = !!keys.KeyE;
 }
+// ---- eating: the piece is lifted to the mouth in the viewmodel, bitten three times, chewed and swallowed
+const EAT_T = 1.9, BITES = [0.5, 0.85, 1.2];
+function safeClone(obj) {
+  const saved = []; obj.traverse(o => { saved.push([o, o.userData]); o.userData = {}; });
+  const c = obj.clone(); for (const [o, u] of saved) o.userData = u;
+  return c;
+}
 function eatPiece(pc) {
-  const p = player, heal = Math.min(pc.food, 100 - p.hp);
-  const at = pc.o.position.clone();
+  const p = player;
+  if (p.eating) return;
   pieces.splice(pieces.indexOf(pc), 1); dyn.remove(pc.o); p.eat = null;
-  p.hp = Math.min(100, p.hp + pc.food);
-  feed(heal > 0 ? `Ate it. +${heal} health` : 'Ate it.');
-  AUDIO.crunch(); AUDIO.splat(); setTimeout(() => AUDIO.crunch(), 180);
-  // juice everywhere: on the lens, on your face, down onto the floor
-  screenSplat(4); p.blood = Math.min(1, p.blood + 0.35); shake = Math.max(shake, 0.12);
-  const mouth = new V3(p.x, EYE - 0.25, p.z).addScaledVector(camDir(0, 0), 0.35);
-  blood(mouth, new V3(0, -1, 0), 40, 2.5, 0.6); chunk(mouth, camDir(0, 0), 2, 1.5);
-  fluid.spill(p.x, p.z, 0.05, 0.3); fluid.spill(at.x, at.z, 0.03, 0.2);
+  // a copy of the actual body part, in the hands
+  const food = safeClone(pc.o);
+  food.position.set(0, 0, 0); food.quaternion.identity(); food.updateMatrixWorld(true);
+  const biteWorld = new THREE.Plane(); // everything past the bite line is gone
+  const origs = [], copies = [];
+  pc.o.traverse(o => origs.push(o)); food.traverse(o => copies.push(o));
+  // the enemy's weapon (bat, knife, pistol) stays on the floor
+  let owner = null; pc.o.traverse(o => { if (o.userData.enemy) owner = o.userData.enemy; });
+  const drop = [];
+  copies.forEach((o, i) => { if (owner && origs[i] === owner.wpnGroup) drop.push(o); });
+  for (const o of drop) o.removeFromParent();
+  copies.forEach((o, i) => {
+    if (!o.isMesh || !o.parent) return;
+    o.castShadow = false; o.material = o.material.clone();
+    const cl = clips.find(c => c.m === origs[i]), planes = [biteWorld];
+    if (cl) { const wp = new THREE.Plane(); planes.push(wp); clips.push({ m: o, local: cl.local, wp }); }
+    o.material.clippingPlanes = planes; o.material.side = THREE.DoubleSide;
+  });
+  const box = new THREE.Box3().setFromObject(food), size = box.getSize(new V3()), cen = box.getCenter(new V3());
+  const inner = new THREE.Group(); inner.add(food); food.position.sub(cen);
+  // long axis along X; X+ is the end that gets eaten
+  let thick;
+  if (size.y >= size.x && size.y >= size.z) { inner.rotation.z = -Math.PI / 2; thick = Math.min(size.x, size.z); }
+  else if (size.z >= size.x) { inner.rotation.y = Math.PI / 2; thick = Math.min(size.x, size.y); }
+  else thick = Math.min(size.y, size.z);
+  const long = Math.max(size.x, size.y, size.z), k = 0.27 / long;
+  const pivot = new THREE.Group(); pivot.add(inner); pivot.scale.setScalar(k);
+  const hold = new THREE.Group(); hold.add(pivot); vm.add(hold);
+  const L = vmArm(hold, -1); L.position.set(-0.07, -0.05, 0.07); L.rotation.set(0.15, -0.2, 0.6);
+  const R = vmArm(hold, 1); R.position.set(0.05, -0.06, 0.09); R.rotation.set(0.15, 0.25, -0.6);
+  // the bitten face: torn flesh with bone, kept on the bite line
+  const cap = new THREE.Group(); cap.rotation.z = -Math.PI / 2; pivot.add(cap); cap.visible = false;
+  const r = Math.min(thick / 2 * 0.8, 0.075);
+  cutCap(cap, 0, 0, 0, r, 1, true);
+  for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(pick(CHUNK_GEOS), pick(MEAT_MATS)); const a = i / 6 * 6.28; m.position.set(Math.cos(a) * r * 0.85, 0.01, Math.sin(a) * r * 0.85); m.scale.setScalar(r * 4); cap.add(m); }
+  p.eating = { t: 0, hold, pivot, cap, biteWorld, long, bites: 0, heal: pc.food, healed: 0 };
+  AUDIO.squelch();
+}
+function updateEating(dt) {
+  const p = player, e = p.eating; if (!e) return;
+  const t0 = e.t; e.t += dt;
+  // lift to the mouth, hold there, then drop away
+  const up = Math.min(1, e.t / 0.35), down = Math.max(0, (e.t - (EAT_T - 0.35)) / 0.35);
+  const lift = up * up * (3 - 2 * up) * (1 - down);
+  let lunge = 0, tear = 0;
+  for (const b of BITES) {
+    const d = e.t - b;
+    if (d > -0.12 && d < 0) lunge = Math.max(lunge, 1 + d / 0.12);           // pushed into the mouth
+    if (d >= 0 && d < 0.22) { lunge = Math.max(lunge, 1 - d / 0.22); tear = Math.sin(d / 0.22 * Math.PI); } // ripped away
+    if (t0 < b && e.t >= b) {
+      // the bite: meat torn off, sound, blood everywhere
+      e.bites++; AUDIO.bite(); AUDIO.squelch(); if (e.bites === 1) setTimeout(() => AUDIO.chew(), 260);
+      const hp = Math.round(e.heal / BITES.length); p.hp = Math.min(100, p.hp + hp); e.healed += hp;
+      e.cap.visible = true;
+      p.blood = Math.min(1, p.blood + 0.25); shake = Math.max(shake, 0.1);
+      lensBlood.splat(rnd(0.5, 0.9), rnd(0.35, 0.65), rnd(0.62, 0.85));
+      const mouth = new V3(p.x, EYE - 0.2, p.z).addScaledVector(camDir(0, 0), 0.35);
+      blood(mouth, new V3(0, -1, 0), 30, 2.2, 0.6); fluid.spill(p.x, p.z, 0.03, 0.25);
+    }
+  }
+  if (t0 < 1.45 && e.t >= 1.45) AUDIO.gulp();
+  if (t0 < 1.0 && e.t >= 1.0) AUDIO.chew();
+  // each bite takes a fifth of the piece off its near end
+  const line = e.long / 2 - e.long * 0.2 * e.bites;
+  e.cap.position.x = line + 0.002;
+  e.hold.position.set(0.0, -0.62 + lift * 0.5 + tear * 0.02, -0.58 + lift * 0.08 + lunge * 0.12);
+  e.hold.rotation.set(0.25 - lunge * 0.1 + tear * 0.2, -0.75 + tear * 0.15, 0.35 + tear * 0.25 * (e.bites % 2 ? 1 : -1));
+  e.hold.updateMatrixWorld(true);
+  e.biteWorld.setFromNormalAndCoplanarPoint(new V3(-1, 0, 0), new V3(line, 0, 0)).applyMatrix4(e.pivot.matrixWorld);
+  p.chew = e.t > 0.5 && e.t < 1.5 ? Math.sin(e.t * 22) * 0.012 : 0;
+  if (e.t >= EAT_T) {
+    vm.remove(e.hold); p.eating = null; p.chew = 0; p.switchT = 0.3;
+    if (e.healed < e.heal) p.hp = Math.min(100, p.hp + e.heal - e.healed);
+    feed(`Ate it. +${e.heal} health`);
+  }
 }
 
 // flow field toward the player (BFS over grid, 8-way, no corner cutting)
@@ -1707,7 +1785,7 @@ function frame() {
   const bob = Math.sin(p.bobT) * 0.05 * p.moving;
   const eye = p.dead ? 0.35 : EYE + bob;
   camera.position.set(p.x + rnd(-1, 1) * shake * 0.15, eye + rnd(-1, 1) * shake * 0.15, p.z + rnd(-1, 1) * shake * 0.15);
-  camera.rotation.set(p.pitch + kick * 3, p.yaw, p.dead ? 0.5 : Math.sin(p.bobT * 0.5) * 0.006 * p.moving);
+  camera.rotation.set(p.pitch + kick * 3 + (p.chew || 0), p.yaw, p.dead ? 0.5 : Math.sin(p.bobT * 0.5) * 0.006 * p.moving);
   flashLight.position.copy(camera.position).add(camDir().multiplyScalar(1.2));
   playerLight.position.set(p.x, 3.2, p.z);
   updateViewmodel(dt);

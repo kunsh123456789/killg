@@ -5,7 +5,7 @@ const AUDIO = (() => {
   let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false;
   const samples = {};
   // CC0 recordings from Freesound (see sounds/CREDITS.md)
-  const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"]};
+  const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"], "bite": ["sounds/bite1.mp3", "sounds/bite2.mp3", "sounds/bite3.mp3"], "chew": ["sounds/chew1.mp3", "sounds/chew2.mp3", "sounds/chew3.mp3"], "squelch": ["sounds/squelch1.mp3", "sounds/squelch2.mp3"], "gulp": ["sounds/gulp1.mp3", "sounds/gulp2.mp3"]};
   let sawLoops = null;
 
   function init() {
@@ -183,6 +183,11 @@ const AUDIO = (() => {
       if (sample('splat', 0.9, 0.85, 0.2)) { sample('crunch', 0.8, 1, 0.15); tone('sine', 70, 25, 0.4, 0.4); return; }
       noise(0.6, 'lowpass', 350, 1.0); noise(0.35, 'bandpass', 900, 0.5, 2); tone('sine', 70, 25, 0.4, 0.5);
     },
+    // eating: a wet bite, chewing, squelching and a swallow (synth stand-ins if the files are missing)
+    bite()     { if (sample('bite', 0.85, 0.8 + Math.random() * 0.15, 0.05, 0.08)) return; noise(0.12, 'bandpass', 1800, 0.6, 3); noise(0.2, 'lowpass', 600, 0.5); },
+    chew()     { if (sample('chew', 0.8, 0.85 + Math.random() * 0.2, 0.05, 0.25)) return; noise(0.3, 'lowpass', 700, 0.4); },
+    squelch()  { if (sample('squelch', 0.7, 0.85 + Math.random() * 0.3, 0.05, 0.1)) return; noise(0.2, 'lowpass', 450, 0.5); },
+    gulp()     { if (sample('gulp', 0.9, 0.9, 0.05, 0.3)) return; tone('sine', 220, 90, 0.18, 0.5); },
     crunch()   { if (sample('crunch', 0.8, 1, 0.1, 0.05)) return; noise(0.2, 'bandpass', 1400, 0.6, 4); noise(0.3, 'lowpass', 400, 0.6); },
     scream() {
       if (sample('scream', 0.75, 1, 0.25, 0.35)) return;

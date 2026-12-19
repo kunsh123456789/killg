@@ -81,9 +81,9 @@ export function createScreenBlood() {
   }
 
   // one impact: a lumpy main blob, satellites thrown outward, a few elongated streaks
-  function splat(power = 1) {
+  function splat(power = 1, fx, fy) {
     active = true;
-    const cx = rnd(0.08, 0.92) * FW, cy = rnd(0.05, 0.65) * FH, size = rnd(0.6, 1.4) * power;
+    const cx = (fx ?? rnd(0.08, 0.92)) * FW, cy = (fy ?? rnd(0.05, 0.65)) * FH, size = rnd(0.6, 1.4) * power;
     // the core: one heavy bead that will run, ringed by lumps that overlap it into a ragged blob
     const first = drops.length;
     addDrop(cx, cy, rnd(0.7, 2.4) * size);
