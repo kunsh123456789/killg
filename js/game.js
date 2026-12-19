@@ -1052,7 +1052,7 @@ function shotgunHit(e, hits, dir, dist) {
 
 // ---- chainsaw: the blade bites into whatever part it is held against and digs in
 const GASH_MAT = new THREE.MeshStandardMaterial({ color: 0x2a0000, roughness: 0.2, emissive: 0x0a0000 });
-const TOUGH = { head: 1.3, armL: 1.0, armR: 1.0, legL: 1.3, legR: 1.3, torso: 2.6 };
+const TOUGH = { head: 0.6, armL: 0.5, armR: 0.5, legL: 0.65, legR: 0.65, torso: 1.2 }; // seconds to cut through
 function sawTarget() {
   for (const [sx, sy] of [[0, 0], [0.05, 0], [-0.05, 0], [0, -0.06], [0, 0.05]]) {
     const dir = camDir(sx, sy), h = shoot(dir, 2.15, true);
@@ -1090,7 +1090,7 @@ function sawTick(dt) {
     const lp = c.gash.g.parent.worldToLocal(h.point.clone());
     if (lp.distanceTo(c.gash.local) * c.gash.g.parent.getWorldScale(new V3()).x > 0.07) { c.gash = newGash(e, h); c.gash.depth = c.depth * 0.5; }
   } else { c = p.cut = { e, part, depth: e.cutDepth?.[part] || 0, gash: newGash(e, h) }; }
-  const tough = TOUGH[part] * (e.type === 'brute' ? 1.6 : 1) * (wasDead ? 0.7 : 1);
+  const tough = TOUGH[part] * (e.type === 'brute' ? 1.4 : 1) * (wasDead ? 0.7 : 1);
   c.depth += dt / tough; c.gash.depth = Math.max(c.gash.depth, c.depth); sizeGash(c.gash);
   (e.cutDepth ||= {})[part] = c.depth;
   // bone and ribs start to show as the blade goes deeper
@@ -1109,7 +1109,7 @@ function sawTick(dt) {
     // pinned on the blade: can't fight back, thrashes and screams
     if (e.state === 'idle') e.state = 'chase';
     e.pain = 0.2; e.sawed = 0.2; e.atkT = 0; e.painPart = part; e.mouthOpen = 1;
-    e.hp -= dt * 14; bloodyClothes(e, 0.006);
+    e.hp -= dt * 30; bloodyClothes(e, 0.012);
     if (Math.random() < 0.06) AUDIO.scream();
     move(p, (e.x - p.x) * 0.01, (e.z - p.z) * 0.01, P_RAD);
   }
