@@ -1,6 +1,4 @@
 // SLAUGHTERHOUSE: 3D arcade gore shooter (Three.js).
-// The Gaddis are a fictional faction from a friend's game. They do not refer to
-// the Gaddi people of Himachal Pradesh or any real community.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1738,8 +1736,8 @@ function startGame() {
   if (state === 'title' || state === 'paused') { state = 'play'; titleEl.hidden = true; $('hud').hidden = false; }
   grabMouse();
 }
-function showDisclaimer() { AUDIO.init(); $('intro').hidden = true; $('disclaim').hidden = false; $('enter').focus(); }
-$('start').addEventListener('click', showDisclaimer);
+function showWarning() { AUDIO.init(); $('intro').hidden = true; $('disclaim').hidden = false; $('enter').focus(); }
+$('start').addEventListener('click', showWarning);
 $('enter').addEventListener('click', startGame);
 $('again').addEventListener('click', () => { restart(); grabMouse(); });
 document.addEventListener('pointerlockerror', () => { noLock = true; });
@@ -1765,7 +1763,7 @@ addEventListener('mousemove', e => {
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space') && !$('start').hidden) { e.preventDefault(); if ($('disclaim').hidden) showDisclaimer(); else startGame(); return; }
+  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space') && !$('start').hidden) { e.preventDefault(); if ($('disclaim').hidden) showWarning(); else startGame(); return; }
   if (e.code.startsWith('Digit') && state === 'play') { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
   if (e.code === 'KeyR' && (state === 'play' || state === 'dead' || state === 'done')) restart();
   if (e.code === 'KeyM') AUDIO.toggleMute();

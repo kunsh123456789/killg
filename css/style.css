@@ -47,8 +47,6 @@ hr { border: 0; border-top: 1px solid rgba(244,244,242,.35); margin: 0; width: 1
 #title section, #done { box-sizing: border-box; }
 #title section { gap: 18px; width: min(1100px, 100%); margin: auto; padding: 32px 56px; display: flex; flex-direction: column; gap: 22px; }
 .row { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(244,244,242,.35); padding-bottom: 12px; }
-.selected { margin: 0; font-size: clamp(20px, 2.4vw, 30px); font-weight: 500; line-height: 1.15; letter-spacing: -.01em; }
-.selected em { font-style: normal; color: var(--red); font-weight: 800; }
 #title h1 { margin: 0; font: 900 clamp(64px, min(13vw, 19vh), 176px)/.86 var(--font); letter-spacing: -.055em; }
 #title h1 sup { font-size: .22em; font-weight: 500; vertical-align: top; position: relative; top: .25em; letter-spacing: 0; }
 .motto { margin: 0; font: 800 clamp(26px, 3.4vw, 44px)/1 var(--font); letter-spacing: -.03em; color: var(--red); }

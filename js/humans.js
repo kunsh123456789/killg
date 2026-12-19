@@ -1,4 +1,4 @@
-// Procedural, detailed Gaddis (a fictional gang). Every enemy gets a unique painted face,
+// Procedural, detailed enemies. Every enemy gets a unique painted face,
 // outfit, build and accessories. The joint hierarchy (hips > torso > neck,
 // shoulders > elbows, hips > knees) is what the gore system detaches.
 import * as THREE from 'three';
