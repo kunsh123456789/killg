@@ -11,6 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildHuman, GORE_GEO } from './humans.js';
 import { createBloodFluid } from './fluid.js';
+import { createScreenBlood } from './screenblood.js';
 import { makeRagdoll, updateRagdoll, ragImpulse, ragShove, ragPoint, ragSplit } from './ragdoll.js';
 
 const V3 = THREE.Vector3;
@@ -22,6 +23,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ============================================================ renderer
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
+renderer.localClippingEnabled = true; // saw cuts clip body meshes along the cut plane
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -70,11 +72,14 @@ const grade = new ShaderPass({
     }`,
 });
 composer.addPass(grade);
+const lensBlood = createScreenBlood(); // blood running down the screen, drawn as liquid on glass
+composer.addPass(lensBlood.pass);
 
 const splatCv = $('splat'), sctx = splatCv.getContext('2d');
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  lensBlood.resize(innerWidth, innerHeight);
   camera.aspect = vmCam.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
   splatCv.width = innerWidth; splatCv.height = innerHeight;
@@ -691,43 +696,13 @@ function updateBleeders(dt) {
   }
 }
 
-// screen blood: thick splats whose liquid runs down the screen in drips
-const splats = [];
+// screen blood: liquid drops on the lens (js/screenblood.js)
 function screenSplat(n) {
-  const k = innerHeight / 900;
-  for (let i = 0; i < n; i++) {
-    const r = rnd(18, 75) * k;
-    const pts = []; for (let j = 0; j < 10; j++) { const a = rnd(0, 7), d = rnd(0.3, 1.25) * r; pts.push([Math.cos(a) * d, Math.sin(a) * d, rnd(r * 0.12, r * 0.45)]); }
-    const sp = []; for (let j = 0; j < 14; j++) { const a = rnd(0, 7), d = rnd(1.3, 2.6) * r; sp.push([Math.cos(a) * d, Math.sin(a) * d, rnd(1, 4) * k]); }
-    const dr = []; for (let j = 0, m = Math.round(rnd(1, 4)); j < m; j++) dr.push({ dx: rnd(-0.8, 0.8) * r, w: rnd(0.1, 0.24) * r, len: 0, v: rnd(40, 160) * k, max: rnd(80, 420) * k });
-    splats.push({ x: rnd(0.05, 0.95) * innerWidth, y: rnd(0.05, 0.7) * innerHeight, r, life: rnd(3, 5.5), pts, sp, dr });
-  }
+  // n is how bloody the hit was: a few big impacts plus scaled-down ones
+  const impacts = Math.max(1, Math.round(n / 3));
+  for (let i = 0; i < impacts; i++) lensBlood.splat(n <= 1 ? rnd(0.35, 0.6) : rnd(0.7, 1.25));
 }
-function drawSplats(dt) {
-  sctx.clearRect(0, 0, splatCv.width, splatCv.height);
-  for (let i = splats.length - 1; i >= 0; i--) {
-    const s = splats[i]; s.life -= dt;
-    if (s.life <= 0) { splats.splice(i, 1); continue; }
-    sctx.globalAlpha = Math.min(0.9, s.life * 0.45);
-    const g = sctx.createRadialGradient(s.x - s.r * 0.25, s.y - s.r * 0.25, s.r * 0.1, s.x, s.y, s.r * 1.4);
-    g.addColorStop(0, '#8a0000'); g.addColorStop(0.6, '#5e0000'); g.addColorStop(1, '#3a0000');
-    sctx.fillStyle = g;
-    sctx.beginPath(); sctx.arc(s.x, s.y, s.r, 0, 7); sctx.fill();
-    for (const [dx, dy, r] of s.pts) { sctx.beginPath(); sctx.arc(s.x + dx, s.y + dy, r, 0, 7); sctx.fill(); }
-    for (const [dx, dy, r] of s.sp) { sctx.beginPath(); sctx.arc(s.x + dx, s.y + dy, r, 0, 7); sctx.fill(); }
-    for (const d of s.dr) {
-      if (d.len < d.max) { d.len += d.v * dt; d.v *= 1 - 0.5 * dt; }
-      const x = s.x + d.dx, y0 = s.y, y1 = s.y + s.r * 0.6 + d.len, w = d.w * Math.max(0.45, 1 - d.len / (d.max * 2));
-      sctx.fillRect(x - w / 2, y0, w, y1 - y0);
-      sctx.beginPath(); sctx.arc(x, y1, w * 0.75, 0, 7); sctx.fill();
-    }
-    // wet highlights
-    sctx.fillStyle = 'rgba(255,120,120,.28)';
-    sctx.beginPath(); sctx.ellipse(s.x - s.r * 0.35, s.y - s.r * 0.4, s.r * 0.28, s.r * 0.14, -0.6, 0, 7); sctx.fill();
-    for (const d of s.dr) { sctx.beginPath(); sctx.arc(s.x + d.dx - d.w * 0.2, s.y + s.r * 0.6 + d.len - d.w * 0.25, d.w * 0.2, 0, 7); sctx.fill(); }
-  }
-  sctx.globalAlpha = 1;
-}
+function drawSplats(dt) { lensBlood.update(dt); }
 
 // ============================================================ humans
 const FLASH_TEX = (() => {
@@ -800,7 +775,7 @@ function makePickup(kind, x, z) {
 
 function reset() {
   for (let i = dyn.children.length - 1; i >= 0; i--) dyn.remove(dyn.children[i]);
-  enemies = []; pickups = []; pieces.length = 0; bleeders.length = 0; pools.length = 0; splats.length = 0;
+  enemies = []; pickups = []; pieces.length = 0; bleeders.length = 0; pools.length = 0; lensBlood.clear();
   for (const d of decals) d.visible = false;
   for (const d of wallDrips) { d.m.visible = false; d.len = d.max = 0; }
   P.life.fill(0); fluid.clear();
@@ -849,7 +824,7 @@ function addWound(e, h) {
   if (!h.obj || !h.obj.parent) return;
   const w = new THREE.Mesh(GORE_GEO.wound, Math.random() < 0.5 ? BLOOD_MAT : GORE_MATS[0]);
   const s = rnd(0.018, 0.032) / e.scale; w.scale.set(s, s, s * 0.5);
-  h.obj.parent.add(w); w.position.copy(h.obj.parent.worldToLocal(h.point.clone()));
+  const wp_ = segOf(e, h.obj) || h.obj.parent; wp_.add(w); w.position.copy(wp_.worldToLocal(h.point.clone()));
   w.lookAt(h.obj.parent.localToWorld(w.position.clone().multiplyScalar(2)));
   w.userData.enemy = e; w.userData.part = h.part;
   e.wounds.push(w); if (e.wounds.length > 30) { const o = e.wounds.shift(); o.parent && o.parent.remove(o); }
@@ -1006,7 +981,8 @@ const HOLE_CORE = new THREE.MeshStandardMaterial({ color: 0x0c0000, roughness: 0
 const RING_GEO = new THREE.TorusGeometry(1, 0.42, 6, 12);
 const CORE_GEO = new THREE.SphereGeometry(1, 10, 8);
 function attachAt(e, obj, point, normal, mesh) {
-  const parent = obj.parent; if (!parent) return null;
+  const parent = segOf(e, obj) || obj.parent; if (!parent) return null;
+  mesh.userData.woundRoot = true;
   parent.add(mesh); mesh.position.copy(parent.worldToLocal(point.clone().addScaledVector(normal, -0.004)));
   const ws = parent.getWorldScale(new V3()).x; mesh.scale.multiplyScalar(1 / ws);
   mesh.lookAt(point.clone().add(normal));
@@ -1075,6 +1051,86 @@ function pelletPush(e, hits, dir, k) {
 // ---- chainsaw: the blade bites into whatever part it is held against and digs in
 const GASH_MAT = new THREE.MeshStandardMaterial({ color: 0x2a0000, roughness: 0.2, emissive: 0x0a0000 });
 const TOUGH = { head: 0.6, armL: 0.5, armR: 0.5, legL: 0.65, legR: 0.65, torso: 1.2 }; // seconds to cut through
+// ---- slicing: a body segment is cut in two along a plane across its bone, exactly where the blade went through
+function bonesOf(e) {
+  return e.bones ||= new Set([e.hips, e.torso, e.neck, e.headG, e.armL.sh, e.armL.el, e.armL.hand, e.armR.sh, e.armR.el, e.armR.hand, e.legL.hp, e.legL.kn, e.legR.hp, e.legR.kn]);
+}
+function segOf(e, obj) { const B = bonesOf(e); let o = obj; while (o && !B.has(o)) o = o.parent; return o; }
+const clips = [];
+function clipMesh(m, localPlane) {
+  m.material = m.material.clone();
+  const wp = new THREE.Plane(); m.material.clippingPlanes = [wp]; m.material.clipShadows = true;
+  m.material.side = THREE.DoubleSide; // the inside of the cut limb shows dark, not see-through
+  clips.push({ m, local: localPlane, wp });
+}
+function updateClips() {
+  for (let i = clips.length - 1; i >= 0; i--) {
+    const c = clips[i];
+    if (!c.m.parent || i < clips.length - 400) { clips.splice(i, 1); continue; }
+    c.m.parent.updateWorldMatrix(true, false);
+    c.wp.copy(c.local).applyMatrix4(c.m.parent.matrixWorld);
+  }
+}
+const CAP_GEO = new THREE.CylinderGeometry(1, 1, 1, 18);
+function cutCap(parent, x, y, z, r, sign, bone) {
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
+  const flesh = new THREE.Mesh(CAP_GEO, pick(MEAT_MATS)); flesh.scale.set(r, 0.006, r); g.add(flesh);
+  const rim = new THREE.Mesh(CAP_GEO, BLOOD_MAT); rim.scale.set(r * 0.75, 0.008, r * 0.75); rim.position.y = sign * 0.001; g.add(rim);
+  if (bone) { const b = new THREE.Mesh(CAP_GEO, BONE_MAT); b.scale.set(r * 0.28, 0.012, r * 0.28); g.add(b); }
+  return g;
+}
+// cut segment S at world point `at`. `sign` is the direction (in S's local Y) of the far side.
+// The far side's pieces move to a new group (moveFar=true), or the near side's do (moveFar=false).
+function sliceSegment(e, S, at, sign, moveFar = true) {
+  S.updateWorldMatrix(true, true);
+  const pl = S.worldToLocal(at.clone()), yc = pl.y;
+  const N = new THREE.Group(); N.position.copy(S.position); N.quaternion.copy(S.quaternion); N.scale.copy(S.scale);
+  S.parent.add(N); N.updateMatrixWorld();
+  const farPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(new V3(0, sign, 0), new V3(0, yc, 0));
+  const nearPlane = farPlane.clone().negate();
+  const keepPlane = moveFar ? nearPlane : farPlane, movePlane = moveFar ? farPlane : nearPlane;
+  const isFar = y => (y - yc) * sign > 0;
+  let r = 0, cx = 0, cz = 0;
+  const box = new THREE.Box3();
+  for (const c of [...S.children]) {
+    if (c === N) continue;
+    if (c.isMesh && !c.userData.woundRoot && c.geometry) {
+      if (!c.geometry.boundingBox) c.geometry.computeBoundingBox();
+      box.copy(c.geometry.boundingBox).applyMatrix4(c.matrix);
+      const far = isFar(box.min.y) && isFar(box.max.y), near = !isFar(box.min.y) && !isFar(box.max.y);
+      if (far || near) { if (far === moveFar) N.add(c); continue; }
+      // straddles the cut: split into two clipped copies
+      const sz = box.getSize(new V3()), cen = box.getCenter(new V3());
+      if (Math.max(sz.x, sz.z) / 2 > r) { r = Math.max(sz.x, sz.z) / 2; cx = cen.x; cz = cen.z; }
+      // three's clone() deep-copies userData through JSON, which can't hold the enemy reference
+      const saved = []; c.traverse(o => { saved.push([o, o.userData]); o.userData = {}; });
+      const twin = c.clone(); for (const [o, u] of saved) o.userData = u;
+      twin.traverse(o => { o.userData = { enemy: e, part: c.userData.part }; }); N.add(twin);
+      clipMesh(c, keepPlane); clipMesh(twin, movePlane);
+    } else if (isFar(c.position.y) === moveFar) N.add(c);
+  }
+  if (r === 0) r = 0.05;
+  r *= 0.97;
+  const boneIn = S !== e.headG;
+  const capKeep = cutCap(S, cx, yc - (moveFar ? sign : -sign) * 0.002, cz, r, moveFar ? -sign : sign, boneIn);
+  const capMove = cutCap(N, cx, yc + (moveFar ? sign : -sign) * 0.002, cz, r, moveFar ? sign : -sign, boneIn);
+  N.traverse(o => { if (o.isMesh) { o.userData.enemy = e; } });
+  bonesOf(e).add(N);
+  const big = r > 0.07;
+  bleeders.push({ obj: capKeep, dir: new V3(0, moveFar ? sign : -sign, 0), t: big ? 7 : 5, rate: big ? 90 : 50, force: big ? 3 : 2.2 });
+  bleeders.push({ obj: capMove, dir: new V3(0, moveFar ? -sign : sign, 0), t: 4, rate: big ? 60 : 25, force: 1.6 });
+  return { group: N, hangAt: big ? new V3(cx, yc, cz) : null };
+}
+// saw a limb or head off at the blade and throw the cut-off piece
+function sawOff(e, S, at, away) {
+  const pivots = { [e.neck.uuid]: 'head', [e.armL.sh.uuid]: 'armL', [e.armR.sh.uuid]: 'armR', [e.legL.hp.uuid]: 'legL', [e.legR.hp.uuid]: 'legR' };
+  const up = S === e.neck || S === e.headG || S === e.torso || S === e.hips;
+  if (S === e.hips || S === e.torso) return; // torso cuts are handled by the gut / halve code
+  const { group } = sliceSegment(e, S, at, up ? 1 : -1, true);
+  if (pivots[S.uuid]) e.lost[pivots[S.uuid]] = true;
+  launch(group, new V3(away.x * 2 + rnd(-1, 1), rnd(1.5, 3), away.z * 2 + rnd(-1, 1)));
+}
+
 function sawTarget() {
   for (const [sx, sy] of [[0, 0], [0.05, 0], [-0.05, 0], [0, -0.06], [0, 0.05]]) {
     const dir = camDir(sx, sy), h = shoot(dir, 2.15, true);
@@ -1110,7 +1166,7 @@ function sawTick(dt) {
   let c = p.cut;
   if (c && c.e === e && c.part === part && c.gash.g.parent) {
     const lp = c.gash.g.parent.worldToLocal(h.point.clone());
-    if (lp.distanceTo(c.gash.local) * c.gash.g.parent.getWorldScale(new V3()).x > 0.07) { c.gash = newGash(e, h); c.gash.depth = c.depth * 0.5; }
+    if (lp.distanceTo(c.gash.local) * c.gash.g.parent.getWorldScale(new V3()).x > 0.14) { c.gash = newGash(e, h); c.gash.depth = c.depth * 0.5; }
   } else { c = p.cut = { e, part, depth: e.cutDepth?.[part] || 0, gash: newGash(e, h) }; }
   const tough = TOUGH[part] * (e.type === 'brute' ? 1.4 : 1) * (wasDead ? 0.7 : 1);
   c.depth += dt / tough; c.gash.depth = Math.max(c.gash.depth, c.depth); sizeGash(c.gash);
@@ -1140,27 +1196,30 @@ function sawTick(dt) {
   // cut through
   if (c.depth >= 1 && part !== 'torso') {
     const away = h.dir.clone().setY(0).normalize();
-    dismember(e, part, away, 2); AUDIO.gore(); blood(h.point, back, 50, 5, 0.8);
+    const S = segOf(e, h.obj);
+    c.gash.g.removeFromParent();
+    sawOff(e, S, h.point, away); AUDIO.gore(); blood(h.point, back, 50, 5, 0.8);
+    e.cutDepth[part] = 0;
     if (!wasDead) {
       if (part === 'head') killEnemy(e, 'saw', 'head', away, 1.5, 999, false, 'decap');
       else if (part.startsWith('leg')) killEnemy(e, 'saw', part, away, 1.5, 999, true, 'leg');
-      else { killMsg(pick(['Arm sawn off!', 'Disarmed!'])); AUDIO.scream(); e.pain = 0.6; }
-    }
+      else { killMsg(pick(['Arm sawn off!', 'Disarmed!'])); AUDIO.scream(); e.pain = 0.6; if (part === 'armR' && e.type === 'gunner') e.type = 'thug'; }
+    } else if (part === 'head') killMsg(pick(['Head sawn off!', 'Skull sawn open!']));
     p.cut = null; return;
   }
   if (part === 'torso') {
     if (!wasDead && (c.depth >= 1 || e.hp <= 0)) killEnemy(e, 'saw', 'torso', h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'gut', c.gash);
-    else if (wasDead && c.depth >= 2.2 && !e.halved) {
+    else if (wasDead && c.depth >= 1.4 && !e.halved) {
       const away = h.dir.clone().setY(0).normalize();
-      e.halved = true;
-      hangGuts(e.hips, e.torso.position.clone()); AUDIO.gore();
-      if (e.rag) { // both halves stay ragdolls, bleeding from the cut
-        const s1 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); s1.position.copy(e.torso.position); e.hips.add(s1);
-        const s2 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); s2.scale.set(1.6, 0.6, 1.2); e.torso.add(s2);
-        s1.scale.set(1.6, 0.6, 1.2);
-        bleeders.push({ obj: s1, dir: new V3(0, 1, 0), t: 6, rate: 80, force: 2.5 }, { obj: s2, dir: new V3(0, -1, 0), t: 6, rate: 80, force: 2.5 });
-        ragSplit(e.rag); ragImpulse(e.rag, ragPoint(e.rag, 'neck'), away.clone().multiplyScalar(1.5).setY(1.2), 0.5);
-      } else dismember(e, 'torso', away, 1.5);
+      e.halved = true; c.gash.g.removeFromParent();
+      AUDIO.gore();
+      // cut straight through the torso at the height of the blade; both halves stay ragdolls
+      let at = h.point;
+      if (segOf(e, h.obj) !== e.torso) at = e.torso.localToWorld(new V3(0, 0.08, 0));
+      const lower = sliceSegment(e, e.torso, at, 1, false);
+      lower.hangAt && hangGuts(lower.group, lower.hangAt);
+      if (e.rag) { ragSplit(e.rag); ragImpulse(e.rag, ragPoint(e.rag, 'neck'), away.clone().multiplyScalar(1.5).setY(1.2), 0.5); }
+      else launch(e.torso, new V3(away.x * 2, 3, away.z * 2));
       blood(h.point, UP, 120, 5, 1); killMsg('Sawn in half!'); p.cut = null;
     }
   } else if (!wasDead && e.hp <= 0) killEnemy(e, 'saw', part, h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'bleed');
@@ -1630,6 +1689,7 @@ function frame() {
   updateViewmodel(dt);
   vm.visible = !p.dead;
   grade.uniforms.time.value = (frames % 997) * 0.37;
+  updateClips();
   composer.render();
   drawSplats(dt);
   if (state !== 'title') updateHud();
@@ -1639,4 +1699,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, get state() { return state; } };
+window.__game = { V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, screenSplat, lensBlood, sawOff, segOf, get state() { return state; } };

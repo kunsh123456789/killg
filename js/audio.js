@@ -79,7 +79,8 @@ const AUDIO = (() => {
   }
 
   // ---- creepy generative piano
-  let musicOn = false, nextNote = 0, timer = null;
+  let musicOn = false, nextNote = 0, timer = null, track = null, trackGain = null, trackStop = 0;
+  const TRACK = window.MUSIC_TRACK || 'sounds/kill_everyone.mp3', TRACK_VOL = 0.24; // loud master: kept under the effects
   const SCALE = [0, 1, 3, 5, 6, 8, 10]; // phrygian with a flat fifth: tense and unresolved
   function pianoNote(midi, when, vel, len = 5) {
     const f = 440 * Math.pow(2, (midi - 69) / 12);
@@ -148,7 +149,18 @@ const AUDIO = (() => {
     toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
     music(on) {
       if (!ac) return; musicOn = on;
-      musicBus.gain.setTargetAtTime(on ? 0.5 : 0, ac.currentTime, 1.5);
+      musicBus.gain.setTargetAtTime(on ? 0.3 : 0, ac.currentTime, 1.5);
+      // the soundtrack song loops under everything, streamed rather than decoded whole
+      if (!track && on) {
+        track = new Audio(TRACK); track.loop = true; track.preload = 'auto';
+        trackGain = ac.createGain(); trackGain.gain.value = 0;
+        ac.createMediaElementSource(track).connect(trackGain); trackGain.connect(master);
+      }
+      if (track) {
+        clearTimeout(trackStop);
+        if (on) { track.play().catch(() => {}); trackGain.gain.setTargetAtTime(TRACK_VOL, ac.currentTime, 0.8); }
+        else { trackGain.gain.setTargetAtTime(0, ac.currentTime, 0.5); trackStop = setTimeout(() => track.pause(), 2500); }
+      }
       if (on && !timer) { nextNote = ac.currentTime + 0.5; timer = setInterval(schedule, 300); }
       if (!on && timer) { clearInterval(timer); timer = null; }
     },
