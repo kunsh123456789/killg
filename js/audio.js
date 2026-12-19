@@ -4,7 +4,9 @@
 const AUDIO = (() => {
   let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false;
   const samples = {};
-  const SAMPLE_FILES = window.SAMPLE_FILES || {}; // e.g. { shotgun: ['sounds/shotgun1.mp3'], scream: [...] }
+  // CC0 recordings from Freesound (see sounds/CREDITS.md)
+  const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"]};
+  let sawLoops = null;
 
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
@@ -38,10 +40,19 @@ const AUDIO = (() => {
 
     for (const [name, urls] of Object.entries(SAMPLE_FILES)) {
       samples[name] = [];
-      for (const u of urls) fetch(u).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(buf => samples[name].push(buf)).catch(() => {});
+      for (const u of urls) fetch(u).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(buf => { samples[name].push(buf); if (name === 'sawCut' || name === 'sawIdle') startSawLoops(); }).catch(() => {});
     }
   }
-  function sample(name, vol = 1, rate = 1, wet = 0.2) {
+  // recorded chainsaw: an idle loop and a cutting loop, cross-faded by saw()
+  function startSawLoops() {
+    if (sawLoops || !samples.sawIdle?.length || !samples.sawCut?.length) return;
+    const mk = buf => { const src = ac.createBufferSource(); src.buffer = buf; src.loop = true; const g = ac.createGain(); g.gain.value = 0; src.connect(g); g.connect(master); src.start(); return { src, g }; };
+    sawLoops = { idle: mk(samples.sawIdle[0]), cut: mk(samples.sawCut[0]) };
+  }
+  const lastPlay = {};
+  function sample(name, vol = 1, rate = 1, wet = 0.2, gap = 0) {
+    if (gap && ac && lastPlay[name] && ac.currentTime - lastPlay[name] < gap) return !!samples[name]?.length;
+    if (ac) lastPlay[name] = ac.currentTime;
     const list = samples[name]; if (!ac || !list || !list.length) return false;
     const src = ac.createBufferSource(); src.buffer = list[Math.floor(Math.random() * list.length)];
     src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
@@ -149,21 +160,24 @@ const AUDIO = (() => {
       if (verbIn) { const t = ac.currentTime, s = ac.createBufferSource(); s.buffer = noiseBuf; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1800;
         const g = ac.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); s.connect(f); f.connect(g); g.connect(verbIn); s.start(t); s.stop(t + 0.3); }
     },
-    pump()     { noise(0.06, 'bandpass', 2500, 0.25, 3); setTimeout(() => noise(0.06, 'bandpass', 1800, 0.25, 3), 120); },
+    pump()     { if (sample('pump', 0.6, 1, 0.1)) return; noise(0.06, 'bandpass', 2500, 0.25, 3); setTimeout(() => noise(0.06, 'bandpass', 1800, 0.25, 3), 120); },
     pistol()   { noise(0.15, 'bandpass', 1800, 0.6, 0.8); tone('square', 320, 80, 0.08, 0.15); },
     punch(hit) {
       if (hit) { tone('sine', 150, 40, 0.14, 0.7); noise(0.1, 'lowpass', 800, 0.6); }
       else noise(0.12, 'highpass', 2500, 0.12);
     },
-    splat()    { noise(0.25, 'lowpass', 500, 0.7); tone('sine', 90, 30, 0.2, 0.3); },
-    gore()     { noise(0.6, 'lowpass', 350, 1.0); noise(0.35, 'bandpass', 900, 0.5, 2); tone('sine', 70, 25, 0.4, 0.5); },
-    crunch()   { noise(0.2, 'bandpass', 1400, 0.6, 4); noise(0.3, 'lowpass', 400, 0.6); },
+    splat()    { if (sample('splat', 0.55, 1, 0.1, 0.07)) return; noise(0.25, 'lowpass', 500, 0.7); tone('sine', 90, 30, 0.2, 0.3); },
+    gore()     {
+      if (sample('splat', 0.9, 0.85, 0.2)) { sample('crunch', 0.8, 1, 0.15); tone('sine', 70, 25, 0.4, 0.4); return; }
+      noise(0.6, 'lowpass', 350, 1.0); noise(0.35, 'bandpass', 900, 0.5, 2); tone('sine', 70, 25, 0.4, 0.5);
+    },
+    crunch()   { if (sample('crunch', 0.8, 1, 0.1, 0.05)) return; noise(0.2, 'bandpass', 1400, 0.6, 4); noise(0.3, 'lowpass', 400, 0.6); },
     scream() {
-      if (sample('scream', 0.7, 1, 0.25)) return;
+      if (sample('scream', 0.75, 1, 0.25, 0.35)) return;
       const f = 230 + Math.random() * 120, vowels = [[[800, 6, 1], [1200, 8, 0.6], [2600, 10, 0.25]], [[650, 6, 1], [1700, 8, 0.5], [2700, 10, 0.3]], [[500, 7, 1], [900, 8, 0.6], [2500, 10, 0.2]]];
       voice(f, f * (1.9 + Math.random() * 0.8), 0.7 + Math.random() * 0.7, 0.35, vowels[Math.floor(Math.random() * 3)]);
     },
-    groan() { if (sample('groan', 0.6)) return; const f = 95 + Math.random() * 40; voice(f, f * 1.2, 1.1, 0.25, [[450, 6, 1], [800, 7, 0.5]]); },
+    groan() { if (sample('groan', 0.7, 1, 0.15, 0.2)) return; const f = 95 + Math.random() * 40; voice(f, f * 1.2, 1.1, 0.25, [[450, 6, 1], [800, 7, 0.5]]); },
     alert()    { const f = 180 + Math.random() * 80; tone('sawtooth', f, f * 1.5, 0.2, 0.08); },
     enemyGun() { noise(0.14, 'bandpass', 1200, 0.4); },
     swing()    { noise(0.2, 'bandpass', 600, 0.15, 0.5); },
@@ -175,6 +189,13 @@ const AUDIO = (() => {
     saw(on, cutting) {
       if (!ac) return;
       const t = ac.currentTime;
+      if (sawLoops) {
+        sawGain.gain.setTargetAtTime(0, t, 0.03);
+        sawLoops.idle.g.gain.setTargetAtTime(on ? (cutting ? 0.12 : 0.38) : 0, t, 0.05);
+        sawLoops.cut.g.gain.setTargetAtTime(on && cutting ? 0.6 : 0, t, 0.04);
+        sawLoops.cut.src.playbackRate.setTargetAtTime(cutting ? 0.9 + Math.random() * 0.08 : 1, t, 0.05); // bogs down in meat
+        return;
+      }
       sawGain.gain.setTargetAtTime(on ? (cutting ? 0.24 : 0.09) : 0, t, 0.03);
       sawOsc.frequency.setTargetAtTime(cutting ? 95 : 48, t, 0.05);
       sawFilter.frequency.setTargetAtTime(cutting ? 2400 : 800, t, 0.05);

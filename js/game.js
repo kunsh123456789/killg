@@ -885,7 +885,7 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     }
   }
   if (weapon === 'saw') { e.pain = 0.12; e.atkT = 0; }
-  else if (Math.random() < (e.type === 'brute' ? 0.3 : 0.7)) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.35) AUDIO.scream(); }
+  else if (Math.random() < (e.type === 'brute' ? 0.3 : 0.7)) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.6) (Math.random() < 0.6 ? AUDIO.groan() : AUDIO.scream()); }
   const kb = e.type === 'brute' ? 0.002 : 0.006; move(e, dir.x * total * kb, dir.z * total * kb, E_RAD);
 }
 
@@ -1095,6 +1095,7 @@ function sawTick(dt) {
   (e.cutDepth ||= {})[part] = c.depth;
   // bone and ribs start to show as the blade goes deeper
   if (c.depth > 0.45 && c.gash.extras < (part === 'torso' ? 3 : 1)) {
+    AUDIO.crunch();
     const b = new THREE.Mesh(GORE_GEO.bone, BONE_MAT); b.rotation.z = Math.PI / 2; b.position.set(0, (c.gash.extras - 1) * 0.012, -0.01); b.scale.set(0.5, 0.6, 0.5); c.gash.g.add(b); c.gash.extras++;
   }
   // blood and meat thrown back along the chain, toward you
@@ -1110,7 +1111,7 @@ function sawTick(dt) {
     if (e.state === 'idle') e.state = 'chase';
     e.pain = 0.2; e.sawed = 0.2; e.atkT = 0; e.painPart = part; e.mouthOpen = 1;
     e.hp -= dt * 30; bloodyClothes(e, 0.012);
-    if (Math.random() < 0.06) AUDIO.scream();
+    if (Math.random() < 0.12) AUDIO.scream();
     move(p, (e.x - p.x) * 0.01, (e.z - p.z) * 0.01, P_RAD);
   }
   // cut through
