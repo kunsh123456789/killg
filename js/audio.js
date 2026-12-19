@@ -5,7 +5,7 @@ const AUDIO = (() => {
   let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false;
   const samples = {};
   // CC0 recordings from Freesound (see sounds/CREDITS.md)
-  const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"], "bite": ["sounds/bite1.mp3", "sounds/bite2.mp3", "sounds/bite3.mp3"], "chew": ["sounds/chew1.mp3", "sounds/chew2.mp3", "sounds/chew3.mp3"], "squelch": ["sounds/squelch1.mp3", "sounds/squelch2.mp3"], "gulp": ["sounds/gulp1.mp3", "sounds/gulp2.mp3"]};
+  const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"], "bite": ["sounds/bite1.mp3", "sounds/bite2.mp3", "sounds/bite3.mp3"], "chew": ["sounds/chew1.mp3", "sounds/chew2.mp3", "sounds/chew3.mp3"], "squelch": ["sounds/squelch1.mp3", "sounds/squelch2.mp3"], "gulp": ["sounds/gulp1.mp3", "sounds/gulp2.mp3"], "agony": ["sounds/agony1.mp3", "sounds/agony2.mp3", "sounds/agony3.mp3", "sounds/agony4.mp3", "sounds/agony5.mp3", "sounds/agony6.mp3", "sounds/agony7.mp3", "sounds/agony8.mp3", "sounds/agony9.mp3", "sounds/agony10.mp3"], "dying": ["sounds/dying1.mp3", "sounds/dying2.mp3", "sounds/dying3.mp3", "sounds/dying4.mp3", "sounds/dying5.mp3", "sounds/dying6.mp3", "sounds/dying7.mp3", "sounds/dying8.mp3", "sounds/dying9.mp3"], "moan": ["sounds/moan1.mp3", "sounds/moan2.mp3", "sounds/moan3.mp3"], "eerie": ["sounds/eerie1.mp3", "sounds/eerie2.mp3", "sounds/eerie3.mp3", "sounds/eerie4.mp3"]};
   let sawLoops = null;
 
   function init() {
@@ -59,6 +59,27 @@ const AUDIO = (() => {
     const g = ac.createGain(); g.gain.value = vol; src.connect(g); g.connect(master);
     if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verbIn); }
     src.start(); return true;
+  }
+
+  // a sample with more control: pitch, distance (low-pass and volume), reverb, delay, and reversed playback for eerie swells
+  const reversed = new Map();
+  function play(name, o = {}) {
+    const list = samples[name]; if (!ac || !list || !list.length) return false;
+    if (o.gap && lastPlay[name] && ac.currentTime - lastPlay[name] < o.gap) return true;
+    lastPlay[name] = ac.currentTime;
+    let buf = list[Math.floor(Math.random() * list.length)];
+    if (o.reverse) {
+      if (!reversed.has(buf)) { const r = ac.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate); for (let c = 0; c < buf.numberOfChannels; c++) r.getChannelData(c).set(Array.from(buf.getChannelData(c)).reverse()); reversed.set(buf, r); }
+      buf = reversed.get(buf);
+    }
+    const t = ac.currentTime + (o.delay || 0);
+    const src = ac.createBufferSource(); src.buffer = buf; src.playbackRate.value = (o.rate || 1) * (0.94 + Math.random() * 0.12);
+    let node = src;
+    if (o.lp) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; node.connect(f); node = f; }
+    const g = ac.createGain(); g.gain.value = o.vol ?? 0.8; node.connect(g);
+    if (o.dry !== false) g.connect(master);
+    if (o.wet) { const w = ac.createGain(); w.gain.value = o.wet; g.connect(w); w.connect(verbIn); }
+    src.start(t); return true;
   }
 
   // a voice: sawtooth with vibrato through vowel formants, pitch contour, breath noise
@@ -193,6 +214,21 @@ const AUDIO = (() => {
       if (sample('scream', 0.75, 1, 0.25, 0.35)) return;
       const f = 230 + Math.random() * 120, vowels = [[[800, 6, 1], [1200, 8, 0.6], [2600, 10, 0.25]], [[650, 6, 1], [1700, 8, 0.5], [2700, 10, 0.3]], [[500, 7, 1], [900, 8, 0.6], [2500, 10, 0.2]]];
       voice(f, f * (1.9 + Math.random() * 0.8), 0.7 + Math.random() * 0.7, 0.35, vowels[Math.floor(Math.random() * 3)]);
+    },
+    // ---- more screaming: agony while being hurt, death gurgles, the dying moaning on the floor, and far-off screams
+    agony(vol = 0.85, delay = 0, rate = 1) { if (!play('agony', { vol, wet: 0.3, gap: delay ? 0 : 0.3, delay, rate })) this.scream(); },
+    dying(vol = 0.8, delay = 0) { play('dying', { vol, wet: 0.35, delay, rate: 0.92 }); },
+    // a corpse that is not quite dead yet: quiet, pitched down, darkened by distance
+    throes(vol) {
+      const r = Math.random(), lp = 700 + vol * 3000;
+      if (r < 0.45) play('moan', { vol, rate: 0.82, wet: 0.45, lp });
+      else if (r < 0.8) play('dying', { vol, rate: 0.85, wet: 0.45, lp });
+      else play('agony', { vol: vol * 0.8, rate: 0.75, wet: 0.6, lp });
+    },
+    // a scream echoing from somewhere else in the building: slowed, muffled, drowned in reverb, sometimes reversed
+    farScream() {
+      const pool = Math.random() < 0.5 ? 'eerie' : Math.random() < 0.5 ? 'agony' : 'scream';
+      play(pool, { vol: 0.22 + Math.random() * 0.12, rate: 0.6 + Math.random() * 0.2, lp: 700 + Math.random() * 600, wet: 1.6, dry: Math.random() < 0.6, reverse: Math.random() < 0.25 });
     },
     groan() { if (sample('groan', 0.7, 1, 0.15, 0.2)) return; const f = 95 + Math.random() * 40; voice(f, f * 1.2, 1.1, 0.25, [[450, 6, 1], [800, 7, 0.5]]); },
     alert()    { const f = 180 + Math.random() * 80; tone('sawtooth', f, f * 1.5, 0.2, 0.08); },

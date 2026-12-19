@@ -47,3 +47,29 @@ All recordings are from [Freesound](https://freesound.org) under **CC0 1.0** (pu
 | gulp | [Gulp, single swallow.mp3](https://freesound.org/s/693249/) | UnderASpell |
 
 Files were trimmed, level-normalised and converted to mono; the two chainsaw files are cross-faded loops cut from the idle and cutting recordings.
+| agony | [human male scream 1](https://freesound.org/s/243377/) | JohnsonBrandEditing |
+| agony | [human male scream 3](https://freesound.org/s/243381/) | JohnsonBrandEditing |
+| agony | [human male scream 4](https://freesound.org/s/243380/) | JohnsonBrandEditing |
+| agony | [human male scream 5](https://freesound.org/s/243382/) | JohnsonBrandEditing |
+| agony | [Male_Scream_2.wav](https://freesound.org/s/416536/) | tonsil5 |
+| agony | [Male_Scream_7.wav](https://freesound.org/s/416545/) | tonsil5 |
+| agony | [Male_Scream_1.wav](https://freesound.org/s/416539/) | tonsil5 |
+| agony | [Victim Screaming](https://freesound.org/s/813310/) | qubodup |
+| agony | [Young Male Scream](https://freesound.org/s/219654/) | annatabernero |
+| agony | [male scream](https://freesound.org/s/267480/) | islandan |
+| dying | [ThroatCutGurgle.mp3](https://freesound.org/s/476437/) | shelbyshark |
+| dying | [Death Rattle.wav](https://freesound.org/s/516766/) | GentlemanWalrus |
+| dying | [Man Dying](https://freesound.org/s/163442/) | Under7dude |
+| dying | [Male_Death_04](https://freesound.org/s/345456/) | Artmasterrich |
+| dying | [Man dies](https://freesound.org/s/559975/) | starkvind |
+| dying | [Death cry](https://freesound.org/s/795690/) | randbsoundbites |
+| dying | [Male Death Sound](https://freesound.org/s/554443/) | Blankened |
+| dying | [Being Strangled](https://freesound.org/s/501148/) | Mutcholoko |
+| dying | [Man making drown noises](https://freesound.org/s/654044/) | hetsumani |
+| moan | [Groan_male.wav](https://freesound.org/s/166124/) | a deleted user |
+| moan | [Whimper_Gasp_1_Male](https://freesound.org/s/318077/) | Drkvixn91 |
+| moan | [Breathless Coughing_2](https://freesound.org/s/317439/) | Drkvixn91 |
+| eerie | [HorrifyingScreams.wav](https://freesound.org/s/178058/) | HugoLuman |
+| eerie | [Suffer.wav](https://freesound.org/s/400370/) | Kathesound |
+| eerie | [Haunted 1](https://freesound.org/s/789680/) | DavidKronberg |
+| eerie | [Grito-hombre.aif](https://freesound.org/s/356313/) | esmayorga |

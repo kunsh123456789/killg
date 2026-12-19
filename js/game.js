@@ -863,8 +863,27 @@ function damageEnemy(e, hits, weapon, dir, dist) {
     }
   }
   if (weapon === 'saw') { e.pain = 0.12; e.atkT = 0; }
-  else if (Math.random() < (e.type === 'brute' ? 0.3 : 0.7)) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.6) (Math.random() < 0.6 ? AUDIO.groan() : AUDIO.scream()); }
+  else if (Math.random() < (e.type === 'brute' ? 0.3 : 0.7)) { e.pain = 0.3; e.atkT = 0; if (Math.random() < 0.85) { const r = Math.random(); r < 0.5 ? AUDIO.agony() : r < 0.75 ? AUDIO.scream() : AUDIO.groan(); } }
   const kb = e.type === 'brute' ? 0.002 : 0.006; move(e, dir.x * total * kb, dir.z * total * kb, E_RAD);
+}
+
+// ---- the screaming: the death itself, the others nearby, the dying on the floor, and echoes through the building
+function deathScreams(e, part) {
+  const p = player;
+  if (part === 'head') { AUDIO.dying(0.7, rnd(0.2, 0.5)); e.throes = 0; }   // no head: only the throat gurgles
+  else {
+    AUDIO.agony(1, 0, rnd(0.9, 1.05));                        // the death scream
+    AUDIO.dying(0.85, rnd(0.5, 1.1));                         // then the gurgle
+    // most of them don't die straight away: they lie there moaning, choking and whimpering
+    e.throes = Math.random() < 0.8 ? rnd(8, 18) : 0; e.throeT = rnd(1.6, 3);
+  }
+  // anyone close enough to see it screams too
+  for (const o of enemies) {
+    if (o === e || o.dead) continue;
+    const od = Math.hypot(o.x - e.x, o.z - e.z);
+    if (od < 14 && Math.random() < 0.45) AUDIO.agony(clamp(1.2 / (1 + Math.hypot(o.x - p.x, o.z - p.z) / 4), 0.15, 0.8), rnd(0.25, 1.2), rnd(1.02, 1.15));
+  }
+  if (Math.random() < 0.4) setTimeout(() => AUDIO.farScream(), rnd(1500, 3500));
 }
 
 function pivotOf(e, part) {
@@ -889,6 +908,7 @@ function dismember(e, part, dir, force) {
 
 function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg, mode, gash) {
   e.dead = true; e.deathT = 0; e.pain = 0; e.atkT = 0; kills++;
+  deathScreams(e, part);
   combo = comboT > 0 ? combo + 1 : 1; comboT = 3;
   score += 100 * combo;
   if (combo > 1) feed(`${combo}x combo +${100 * combo}`);
@@ -935,7 +955,7 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg, mode, gash) {
     bleeders.push({ obj: stump, dir: new V3(0, 1, 0), t: 6, rate: 110, force: 4.5 });
     msg = pick(['Headshot!', 'Head popped!', 'Brains out!']);
   } else {
-    AUDIO.splat(); if (Math.random() < 0.7) AUDIO.scream();
+    AUDIO.splat();
     blood(chest, away, 110, 4.5); blood(chest, away.clone().negate(), 40, 2.5);
     if (alreadyLeg) msg = 'Legged!';
   }
@@ -1185,6 +1205,7 @@ function sawTick(dt) {
   blood(h.point, new V3(rnd(-1, 1), -0.3, rnd(-1, 1)), 5, 1.5, 0.4);
   if (Math.random() < 0.25) chunk(h.point, back, 1, 2.5);
   if (Math.random() < 0.18) screenSplat(1);
+  if (wasDead && e.throes > 0 && Math.random() < 0.08) AUDIO.agony(0.9, 0, 0.9);
   if (wasDead && e.rag) ragImpulse(e.rag, h.point, new V3(rnd(-1, 1), rnd(0.3, 1.4), rnd(-1, 1)).multiplyScalar(0.7).addScaledVector(h.dir, 0.25), 0.25);
   p.sawHit = 0.12; p.blood = Math.min(1, p.blood + 0.04); shake = Math.max(shake, 0.22);
   if (!wasDead) {
@@ -1192,7 +1213,7 @@ function sawTick(dt) {
     if (e.state === 'idle') e.state = 'chase';
     e.pain = 0.2; e.sawed = 0.2; e.atkT = 0; e.painPart = part; e.mouthOpen = 1;
     e.hp -= dt * 30; bloodyClothes(e, 0.012);
-    if (Math.random() < 0.12) AUDIO.scream();
+    if (Math.random() < 0.15) (Math.random() < 0.55 ? AUDIO.agony(1) : AUDIO.scream());
     move(p, (e.x - p.x) * 0.01, (e.z - p.z) * 0.01, P_RAD);
   }
   // cut through
@@ -1569,6 +1590,11 @@ function updateEnemies(dt) {
     const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz);
     e.root.visible = !e.exploded && dist < 46;
     if (e.dead) {
+      if (e.throes > 0) {
+        e.throes -= dt; e.throeT -= dt;
+        if (e.exploded || e.lost.head) e.throes = 0;
+        else if (e.throeT <= 0) { e.throeT = rnd(1.3, 3.2); const v = clamp(1.1 / (1 + dist / 3.5), 0, 0.75); if (v > 0.05) AUDIO.throes(v); }
+      }
       if (!e.root.visible || !e.rag) continue;
       if (dist < 2 && (pvx || pvz) && ragShove(e.rag, p.x, p.z, P_RAD, pvx, pvz) && Math.random() < 0.05) fluid.spill(e.x, e.z, 0.01, 0.2);
       updateRagdoll(e.rag, dt); continue;
@@ -1737,7 +1763,7 @@ function trackArea() {
 const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.dread(),
   leftStart: () => !!player && (player.x / CELL >= 15 || player.z / CELL >= 15),  // out of the start yard
   rooms: () => visited.size });
-let tutStarted = false;
+let tutStarted = false, farT = 12;
 function startGame() {
   AUDIO.init(); AUDIO.music(true);
   if (state === 'title' && !tutStarted) { tutStarted = true; tutorial.start(true); }
@@ -1810,7 +1836,7 @@ function frame() {
   updateClips();
   composer.render();
   drawSplats(dt);
-  if (state === 'play') { trackArea(); tutorial.update(dt); }
+  if (state === 'play') { trackArea(); tutorial.update(dt); if ((farT -= dt) <= 0) { farT = rnd(16, 34); AUDIO.farScream(); } }
   if (state !== 'title') updateHud();
   frames++;
   requestAnimationFrame(frame);
