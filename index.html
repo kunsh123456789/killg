@@ -29,6 +29,26 @@
   <div id="tut" hidden></div>
   <div id="hint"></div>
 </div>
+<div id="pause" hidden>
+  <section id="pmain">
+    <p class="eyebrow">Paused</p>
+    <button id="resume" class="kill" aria-label="Kill (resume)">Kill</button>
+    <p class="presume">Resume · Esc</p>
+    <button id="psettings" class="plink">Settings</button>
+    <button id="prestart" class="plink">Restart</button>
+  </section>
+  <section id="psets" hidden>
+    <p class="eyebrow">Paused</p>
+    <h3>Settings</h3>
+    <hr>
+    <label class="set"><span>Master volume</span><input type="range" id="sVol" min="0" max="100" step="1"><output id="oVol"></output></label>
+    <label class="set"><span>Music volume</span><input type="range" id="sMusic" min="0" max="100" step="1"><output id="oMusic"></output></label>
+    <label class="set"><span>Mouse sensitivity</span><input type="range" id="sSens" min="20" max="300" step="5"><output id="oSens"></output></label>
+    <label class="set"><span>Screen shake</span><input type="checkbox" id="sShake"><output></output></label>
+    <hr>
+    <button id="pback" class="plink">Back</button>
+  </section>
+</div>
 <div id="done" hidden>
   <p class="eyebrow">Kill report</p>
   <h2>Level<br>complete.</h2>
@@ -48,7 +68,7 @@
         <li><b>Mouse</b> Aim. <b>Click</b> Attack.</li>
         <li><b>1–2</b> Chainsaw. Shotgun.</li>
         <li><b>E</b> Eat a cut-off body part for health.</li>
-        <li><b>R</b> Restart. <b>M</b> Mute. <b>Esc</b> Free mouse.</li>
+        <li><b>R</b> Restart. <b>M</b> Mute. <b>Esc</b> Pause.</li>
       </ul>
       <ul>
         <li>Find the <b>white</b> key.</li>

@@ -26,7 +26,7 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | 1–2 / wheel | chainsaw · shotgun |
 | E | eat a cut-off body part for health |
 | R | restart |
-| Esc | free the mouse |
+| Esc (or P) | pause: KILL resumes, Settings has volume, music, mouse sensitivity and screen shake (saved), Restart |
 | M | mute |
 
 ## Tutorial

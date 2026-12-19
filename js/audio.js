@@ -2,7 +2,7 @@
 // Sound is synthesized with WebAudio. Recorded samples can be dropped into
 // sounds/ and registered in SAMPLE_FILES; a loaded sample replaces its synth.
 const AUDIO = (() => {
-  let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false;
+  let ac = null, master, noiseBuf, sawOsc, sawGain, sawFilter, sawRasp, sawRaspF, verb, verbIn, musicBus, muted = false, masterVol = 1, musicVol = 1;
   const samples = {};
   // CC0 recordings from Freesound (see sounds/CREDITS.md)
   const SAMPLE_FILES = window.SAMPLE_FILES || {"shotgun": ["sounds/shotgun1.mp3", "sounds/shotgun2.mp3", "sounds/shotgun3.mp3", "sounds/shotgun4.mp3"], "pump": ["sounds/pump1.mp3"], "scream": ["sounds/scream1.mp3", "sounds/scream2.mp3", "sounds/scream3.mp3", "sounds/scream4.mp3", "sounds/scream5.mp3", "sounds/scream6.mp3", "sounds/scream7.mp3", "sounds/scream8.mp3"], "groan": ["sounds/groan1.mp3", "sounds/groan2.mp3", "sounds/groan3.mp3", "sounds/groan4.mp3", "sounds/groan5.mp3"], "splat": ["sounds/splat1.mp3", "sounds/splat2.mp3", "sounds/splat3.mp3", "sounds/splat4.mp3"], "crunch": ["sounds/crunch1.mp3", "sounds/crunch2.mp3", "sounds/crunch3.mp3", "sounds/crunch4.mp3"], "sawIdle": ["sounds/sawIdle.wav"], "sawCut": ["sounds/sawCut.wav"], "bite": ["sounds/bite1.mp3", "sounds/bite2.mp3", "sounds/bite3.mp3"], "chew": ["sounds/chew1.mp3", "sounds/chew2.mp3", "sounds/chew3.mp3"], "squelch": ["sounds/squelch1.mp3", "sounds/squelch2.mp3"], "gulp": ["sounds/gulp1.mp3", "sounds/gulp2.mp3"], "agony": ["sounds/agony1.mp3", "sounds/agony2.mp3", "sounds/agony3.mp3", "sounds/agony4.mp3", "sounds/agony5.mp3", "sounds/agony6.mp3", "sounds/agony7.mp3", "sounds/agony8.mp3", "sounds/agony9.mp3", "sounds/agony10.mp3"], "dying": ["sounds/dying1.mp3", "sounds/dying2.mp3", "sounds/dying3.mp3", "sounds/dying4.mp3", "sounds/dying5.mp3", "sounds/dying6.mp3", "sounds/dying7.mp3", "sounds/dying8.mp3", "sounds/dying9.mp3"], "moan": ["sounds/moan1.mp3", "sounds/moan2.mp3", "sounds/moan3.mp3"], "eerie": ["sounds/eerie1.mp3", "sounds/eerie2.mp3", "sounds/eerie3.mp3", "sounds/eerie4.mp3"]};
@@ -11,7 +11,7 @@ const AUDIO = (() => {
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+    master = ac.createGain(); master.gain.value = muted ? 0 : 0.5 * masterVol; master.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -167,10 +167,18 @@ const AUDIO = (() => {
 
   return {
     init,
-    toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
+    toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5 * masterVol; return muted; },
+    // settings: 0..1 multipliers on the master and music levels
+    setVolume(v) { masterVol = v; if (master && !muted) master.gain.setTargetAtTime(0.5 * v, ac.currentTime, 0.03); },
+    setMusicVolume(v) {
+      musicVol = v; if (!ac) return;
+      if (musicOn) { musicBus.gain.setTargetAtTime(0.3 * v, ac.currentTime, 0.1); if (trackGain) trackGain.gain.setTargetAtTime(TRACK_VOL * v, ac.currentTime, 0.1); }
+    },
+    // the pause menu freezes every sound where it is
+    pause(on) { if (!ac) return; if (on) ac.suspend(); else ac.resume(); },
     music(on) {
       if (!ac) return; musicOn = on;
-      musicBus.gain.setTargetAtTime(on ? 0.3 : 0, ac.currentTime, 1.5);
+      musicBus.gain.setTargetAtTime(on ? 0.3 * musicVol : 0, ac.currentTime, 1.5);
       // the soundtrack song loops under everything, streamed rather than decoded whole
       if (!track && on) {
         track = new Audio(TRACK); track.loop = true; track.preload = 'auto';
@@ -179,7 +187,7 @@ const AUDIO = (() => {
       }
       if (track) {
         clearTimeout(trackStop);
-        if (on) { track.play().catch(() => {}); trackGain.gain.setTargetAtTime(TRACK_VOL, ac.currentTime, 0.8); }
+        if (on) { track.play().catch(() => {}); trackGain.gain.setTargetAtTime(TRACK_VOL * musicVol, ac.currentTime, 0.8); }
         else { trackGain.gain.setTargetAtTime(0, ac.currentTime, 0.5); trackStop = setTimeout(() => track.pause(), 2500); }
       }
       if (on && !timer) { nextNote = ac.currentTime + 0.5; timer = setInterval(schedule, 300); }
@@ -246,7 +254,7 @@ const AUDIO = (() => {
       const post = ac.createGain(); post.gain.value = 1.5;
       out.connect(sh); sh.connect(lim); lim.connect(post); post.connect(master);
       // duck the song under the hit
-      if (trackGain) { const g = trackGain.gain; g.cancelScheduledValues(t); g.setTargetAtTime(TRACK_VOL * 0.25, t, 0.05); g.setTargetAtTime(musicOn ? TRACK_VOL : 0, t + 2.4, 0.6); }
+      if (trackGain) { const g = trackGain.gain; g.cancelScheduledValues(t); g.setTargetAtTime(TRACK_VOL * musicVol * 0.25, t, 0.05); g.setTargetAtTime(musicOn ? TRACK_VOL * musicVol : 0, t + 2.4, 0.6); }
       const env = (g, a, peak, hold, len) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + len); };
       // sub-bass impact that drops in pitch
       const sub = ac.createOscillator(); sub.type = 'sine';

@@ -1407,7 +1407,7 @@ function muzzle() { flashLight.intensity = 60; vmFlash.intensity = 8; }
 
 // ============================================================ update
 const keys = {};
-let mouseDown = false, locked = false, noLock = false;
+let mouseDown = false, locked = false, noLock = false, everLocked = false;
 
 function updatePlayer(dt) {
   const p = player;
@@ -1751,8 +1751,43 @@ function feed(text) {
 const titleEl = $('title');
 function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
-  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
+  // a refusal after the mouse was grabbed once is only the browser's cool-down after Esc: click to grab it again
+  const fail = () => { if (!everLocked) noLock = true; };
+  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(fail); } catch { fail(); }
 }
+
+// ============================================================ pause menu (Esc)
+const SETTINGS_KEY = 'slaughterhouse.settings';
+const settings = { vol: 100, music: 100, sens: 100, shake: true };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch {}
+function applySettings(save) {
+  AUDIO.setVolume(settings.vol / 100); AUDIO.setMusicVolume(settings.music / 100);
+  $('sVol').value = settings.vol; $('oVol').textContent = settings.vol;
+  $('sMusic').value = settings.music; $('oMusic').textContent = settings.music;
+  $('sSens').value = settings.sens; $('oSens').textContent = (settings.sens / 100).toFixed(2) + '×';
+  $('sShake').checked = settings.shake;
+  if (save) try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+}
+[['sVol', 'vol'], ['sMusic', 'music'], ['sSens', 'sens']].forEach(([id, k]) => $(id).addEventListener('input', e => { settings[k] = +e.target.value; applySettings(true); }));
+$('sShake').addEventListener('change', e => { settings.shake = e.target.checked; applySettings(true); });
+applySettings(false);
+let pausedAt = 0;
+function showPausePage(sets) { $('pmain').hidden = sets; $('psets').hidden = !sets; (sets ? $('sVol') : $('resume')).focus(); }
+function pauseGame() {
+  if (state !== 'play') return;
+  state = 'paused'; pausedAt = performance.now(); mouseDown = false;
+  for (const k in keys) keys[k] = false;
+  AUDIO.pause(true); $('pause').hidden = false; showPausePage(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function resumeGame() {
+  if (state !== 'paused') return;
+  $('pause').hidden = true; state = 'play'; AUDIO.pause(false); grabMouse();
+}
+$('resume').addEventListener('click', resumeGame);
+$('psettings').addEventListener('click', () => showPausePage(true));
+$('pback').addEventListener('click', () => showPausePage(false));
+$('prestart').addEventListener('click', () => { $('pause').hidden = true; AUDIO.pause(false); restart(); grabMouse(); });
 // the level's areas, in cells [x0, y0, x1, y1]; the tutorial counts how many the player has been in
 const AREAS = [[1, 1, 14, 14], [16, 1, 34, 14], [36, 1, 46, 20], [1, 16, 34, 22], [1, 23, 14, 38], [16, 24, 34, 38], [36, 21, 46, 38]];
 const visited = new Set();
@@ -1777,7 +1812,8 @@ $('again').addEventListener('click', () => { restart(); grabMouse(); });
 document.addEventListener('pointerlockerror', () => { noLock = true; });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
-  if (!locked) mouseDown = false;
+  if (locked) everLocked = true;
+  if (!locked) { mouseDown = false; pauseGame(); }   // Esc frees the mouse: that is the pause key
 });
 renderer.domElement.addEventListener('mousedown', e => {
   AUDIO.init();
@@ -1790,7 +1826,8 @@ renderer.domElement.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
 addEventListener('mousemove', e => {
   if (state !== 'play' || !(locked || (noLock && e.buttons))) return;
-  player.yaw -= e.movementX * 0.0022; player.pitch = clamp(player.pitch - e.movementY * 0.0022, -1.4, 1.4);
+  const sens = 0.0022 * settings.sens / 100;
+  player.yaw -= e.movementX * sens; player.pitch = clamp(player.pitch - e.movementY * sens, -1.4, 1.4);
   player.swayX += e.movementX * 0.01; player.swayY += e.movementY * 0.01;
   player.swayX = clamp(player.swayX, -1, 1); player.swayY = clamp(player.swayY, -1, 1);
 });
@@ -1801,10 +1838,15 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Digit') && state === 'play') { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
   if (e.code === 'KeyR' && (state === 'play' || state === 'dead' || state === 'done')) restart();
   if (e.code === 'KeyM') AUDIO.toggleMute();
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (state === 'play') pauseGame();
+    // the Esc that just freed the mouse must not also close the menu
+    else if (state === 'paused' && performance.now() - pausedAt > 400) { if (!$('psets').hidden) showPausePage(false); else resumeGame(); }
+  }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((player.wpn + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; pauseGame(); });
 function restart() { reset(); state = 'play'; tutorial.start(false); $('done').hidden = true; $('hud').hidden = false; hud.killmsg.classList.remove('show'); hud.hint.textContent = ''; lastHud = ''; }
 
 // ============================================================ loop
@@ -1821,21 +1863,23 @@ function frame() {
   lightT -= dt; if (lightT <= 0) { assignLights(); lightT = 0.3; }
   moon.position.set(player.x + 25, 45, player.z - 30); moon.target.position.set(player.x, 0, player.z);
   exitPad.children[1] && (exitPad.children[1].rotation.y += dt);
-  updateFx(dt);
+  const frozen = state === 'paused';
+  if (!frozen) updateFx(dt);
   // camera
   const p = player;
   const bob = Math.sin(p.bobT) * 0.05 * p.moving;
   const eye = p.dead ? 0.35 : EYE + bob;
-  camera.position.set(p.x + rnd(-1, 1) * shake * 0.15, eye + rnd(-1, 1) * shake * 0.15, p.z + rnd(-1, 1) * shake * 0.15);
+  const sh = settings.shake && state !== 'paused' ? shake * 0.15 : 0;
+  camera.position.set(p.x + rnd(-1, 1) * sh, eye + rnd(-1, 1) * sh, p.z + rnd(-1, 1) * sh);
   camera.rotation.set(p.pitch + kick * 3 + (p.chew || 0), p.yaw, p.dead ? 0.5 : Math.sin(p.bobT * 0.5) * 0.006 * p.moving);
   flashLight.position.copy(camera.position).add(camDir().multiplyScalar(1.2));
   playerLight.position.set(p.x, 3.2, p.z);
-  updateViewmodel(dt);
+  if (!frozen) updateViewmodel(dt);
   vm.visible = !p.dead;
   grade.uniforms.time.value = (frames % 997) * 0.37;
   updateClips();
   composer.render();
-  drawSplats(dt);
+  if (!frozen) drawSplats(dt);
   if (state === 'play') { trackArea(); tutorial.update(dt); if ((farT -= dt) <= 0) { farT = rnd(16, 34); AUDIO.farScream(); } }
   if (state !== 'title') updateHud();
   frames++;
