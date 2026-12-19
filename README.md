@@ -51,6 +51,9 @@ Every Gaddi is generated: unique painted face (eyes, brows, stubble/beard, scars
 - Gibs are lumpy, wet meat, bone and skull shards, brain matter and guts. They bounce, then slide and leave smears.
 - Blood flying through the air is liquid droplets stretched along their motion, plus a fine mist from fast impacts. Fast drops splash when they land. Blood running down walls leaves drip trails. Screen blood runs down in drips.
 
+### Ragdolls (`js/ragdoll.js`)
+Dead enemies go limp. Each body is a set of joints (pelvis, chest, head, shoulders, elbows, hands, hips, knees and feet) held together by sticks and simulated with Verlet physics at 120 steps a second. The body's existing bone groups are turned to follow the joints, so every wound, gash and stump rides along. Knees only bend the right way. Bodies collide with the floor, walls, crates and closed doors. Shotgun pellets shove the part they hit, the chainsaw makes the body shudder as it cuts, and walking through a body pushes it aside. Parts that are cut or blown off drop out of the simulation, and bodies that stop moving go to sleep to save time.
+
 ## Sound
 - Recorded CC0 sounds from Freesound in `sounds/` (credits in `sounds/CREDITS.md`): four shotgun blasts and a pump, eight male screams and five pain grunts, gore splats and bone crunches, and a chainsaw built from two seamless loops (idle and cutting) that cross-fade as the blade bites, slowing slightly in meat. A random take is picked each time, with slight pitch variation.
 - A generative creepy piano soundtrack (slow dissonant notes, low clusters and a fragile music-box phrase, through reverb) is synthesized live.

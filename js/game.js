@@ -11,6 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildHuman, GORE_GEO } from './humans.js';
 import { createBloodFluid } from './fluid.js';
+import { makeRagdoll, updateRagdoll, ragImpulse, ragShove, ragPoint, ragSplit } from './ragdoll.js';
 
 const V3 = THREE.Vector3;
 const CELL = 2, WALL_H = 4, EYE = 1.65, P_RAD = 0.35, E_RAD = 0.35;
@@ -965,7 +966,27 @@ function killEnemy(e, weapon, part, dir, dist, dmg, alreadyLeg, mode, gash) {
     const back = new V3(Math.sin(e.yaw), 0, Math.cos(e.yaw)).multiplyScalar(e.fallDir * -0.9);
     growPool(e.x + back.x, e.z + back.z, e.type === 'brute' ? 3 : rnd(1.6, 2.4), e);
   } else { growPool(e.x, e.z, 3); fluid.spill(e.x, e.z, 0.3, 0.6); }
+  if (!e.exploded) startRagdoll(e, away, part, weapon);
   if (msg) killMsg(msg);
+}
+
+// ---- ragdolls: the body goes limp and falls under physics; it can still be shot, cut and kicked
+function startRagdoll(e, away, part, weapon) {
+  const rd = e.rag = makeRagdoll(e, free);
+  rd.onHit = (pt, speed, name) => {
+    if (thudT <= 0) { AUDIO.splat(); thudT = 0.1; }
+    if (speed > 3.5) { blood(new V3(pt.x, 0.04, pt.z), new V3(0, 0.6, 0), Math.round(speed * 1.5), 1.6, 0.8); fluid.spill(pt.x, pt.z, 0.015 * speed, 0.15); }
+    if (name === 'headTop' && speed > 5) { AUDIO.crunch(); shake = Math.max(shake, 0.05); }
+  };
+  const fwd = ragPoint(rd, 'front').clone().sub(ragPoint(rd, 'pelvis')).setY(0).normalize();
+  const side = new V3(-fwd.z, 0, fwd.x);
+  const chest = ragPoint(rd, 'neck').clone().lerp(ragPoint(rd, 'pelvis'), 0.35);
+  // knees buckle, the upper body is knocked away from the hit, with a little twist
+  ragImpulse(rd, ragPoint(rd, 'knL'), fwd.clone().multiplyScalar(rnd(1, 1.8)), 0.05);
+  ragImpulse(rd, ragPoint(rd, 'knR'), fwd.clone().multiplyScalar(rnd(1, 1.8)), 0.05);
+  const k = weapon === 'saw' ? 0.8 : 1.8;
+  ragImpulse(rd, chest, away.clone().multiplyScalar(k).add(side.clone().multiplyScalar(rnd(-0.6, 0.6))).setY(0.2), 0.7);
+  if (part === 'head') ragImpulse(rd, ragPoint(rd, 'neck'), away.clone().multiplyScalar(2.5), 0.2);
 }
 
 function damagePlayer(d) {
@@ -1037,16 +1058,17 @@ function shotgunHit(e, hits, dir, dist) {
       fluid.spill(e.x + dir.x * 1.5, e.z + dir.z * 1.5, 0.08, 0.5);
     }
   }
-  if (wasDead) { // shooting a corpse
-    const push = Math.min(4, hits.length * 0.35) * (close ? 1.5 : 0.6);
-    e.flyV = (e.flyV || new V3()).addScaledVector(dir.clone().setY(0).normalize(), push);
+  if (wasDead) { // shooting a ragdoll: every pellet shoves the part it hits
+    if (e.rag) pelletPush(e, hits, dir, close ? 2.4 : 1.2);
     AUDIO.splat(); return;
   }
   damageEnemy(e, hits, 'shotgun', dir, dist);
-  if (e.dead && !e.exploded) {
-    const k = Math.min(1, hits.length / 10) * (close ? 1 : 0.5);
-    e.flyV = dir.clone().setY(0).normalize().multiplyScalar(2 + 7 * k);
-    e.fallDir = -1;
+  if (e.dead && !e.exploded && e.rag) pelletPush(e, hits, dir, close ? 1.8 : 0.8);
+}
+function pelletPush(e, hits, dir, k) {
+  for (const h of hits) {
+    if (e.lost[h.part]) continue;
+    ragImpulse(e.rag, h.point, dir.clone().multiplyScalar(k * rnd(0.7, 1.3)).add(new V3(0, 0.6 * k, 0)), 0.3);
   }
 }
 
@@ -1105,6 +1127,7 @@ function sawTick(dt) {
   blood(h.point, new V3(rnd(-1, 1), -0.3, rnd(-1, 1)), 5, 1.5, 0.4);
   if (Math.random() < 0.25) chunk(h.point, back, 1, 2.5);
   if (Math.random() < 0.18) screenSplat(1);
+  if (wasDead && e.rag) ragImpulse(e.rag, h.point, new V3(rnd(-1, 1), rnd(0.3, 1.4), rnd(-1, 1)).multiplyScalar(0.7).addScaledVector(h.dir, 0.25), 0.25);
   p.sawHit = 0.12; p.blood = Math.min(1, p.blood + 0.04); shake = Math.max(shake, 0.22);
   if (!wasDead) {
     // pinned on the blade: can't fight back, thrashes and screams
@@ -1127,9 +1150,17 @@ function sawTick(dt) {
   }
   if (part === 'torso') {
     if (!wasDead && (c.depth >= 1 || e.hp <= 0)) killEnemy(e, 'saw', 'torso', h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'gut', c.gash);
-    else if (wasDead && c.depth >= 2.2) {
+    else if (wasDead && c.depth >= 2.2 && !e.halved) {
       const away = h.dir.clone().setY(0).normalize();
-      hangGuts(e.hips, e.torso.position.clone()); dismember(e, 'torso', away, 1.5); AUDIO.gore();
+      e.halved = true;
+      hangGuts(e.hips, e.torso.position.clone()); AUDIO.gore();
+      if (e.rag) { // both halves stay ragdolls, bleeding from the cut
+        const s1 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); s1.position.copy(e.torso.position); e.hips.add(s1);
+        const s2 = new THREE.Mesh(GORE_GEO.stump, BLOOD_MAT); s2.scale.set(1.6, 0.6, 1.2); e.torso.add(s2);
+        s1.scale.set(1.6, 0.6, 1.2);
+        bleeders.push({ obj: s1, dir: new V3(0, 1, 0), t: 6, rate: 80, force: 2.5 }, { obj: s2, dir: new V3(0, -1, 0), t: 6, rate: 80, force: 2.5 });
+        ragSplit(e.rag); ragImpulse(e.rag, ragPoint(e.rag, 'neck'), away.clone().multiplyScalar(1.5).setY(1.2), 0.5);
+      } else dismember(e, 'torso', away, 1.5);
       blood(h.point, UP, 120, 5, 1); killMsg('Sawn in half!'); p.cut = null;
     }
   } else if (!wasDead && e.hp <= 0) killEnemy(e, 'saw', part, h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'bleed');
@@ -1363,6 +1394,8 @@ function tracer(a, b) {
 
 function updateEnemies(dt) {
   const p = player;
+  const pvx = p.lx === undefined ? 0 : (p.x - p.lx) / Math.max(dt, 1e-3), pvz = p.lz === undefined ? 0 : (p.z - p.lz) / Math.max(dt, 1e-3);
+  p.lx = p.x; p.lz = p.z;
   flowT -= dt; if (flowT <= 0) { computeFlow(); flowT = 0.35; }
   for (const e of enemies) {
     if (e.hitFlash > 0) { e.hitFlash -= dt; if (e.hitFlash <= 0) for (const m of e.mats) m.emissive.setRGB(0, 0, 0); }
@@ -1370,7 +1403,11 @@ function updateEnemies(dt) {
     e.flashT -= dt;
     const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz);
     e.root.visible = !e.exploded && dist < 46;
-    if (e.dead) { if (e.root.visible) animateDeath(e, dt); continue; }
+    if (e.dead) {
+      if (!e.root.visible || !e.rag) continue;
+      if (dist < 2 && (pvx || pvz) && ragShove(e.rag, p.x, p.z, P_RAD, pvx, pvz) && Math.random() < 0.05) fluid.spill(e.x, e.z, 0.01, 0.2);
+      updateRagdoll(e.rag, dt); continue;
+    }
     if (e.state === 'idle' && dist > 40) continue;
     e.cd -= dt;
     const sees = dist < 26 && los(e.x, e.z, p.x, p.z);
@@ -1481,34 +1518,6 @@ function animate(e, dt, speed) {
     if (!L.armL && p !== 'armL') e.armL.sh.rotation.x = -0.6;
   }
 }
-function animateDeath(e, dt) {
-  e.deathT += dt;
-  if (e.flyV && e.flyV.lengthSq() > 0.01) {
-    const ox = e.x, oz = e.z;
-    move(e, e.flyV.x * dt, e.flyV.z * dt, E_RAD);
-    if (Math.abs(e.x - ox) < Math.abs(e.flyV.x * dt) * 0.5) e.flyV.x *= -0.2;
-    if (Math.abs(e.z - oz) < Math.abs(e.flyV.z * dt) * 0.5) e.flyV.z *= -0.2;
-    e.flyV.multiplyScalar(Math.pow(e.root.position.y > 0.05 || e.deathT < 0.5 ? 0.3 : 0.005, dt));
-    e.root.position.x = e.x; e.root.position.z = e.z;
-    if (Math.random() < 0.5) fluid.spill(e.x, e.z, 0.01, 0.15);
-  }
-  const L = e.lost, buckle = Math.min(1, e.deathT / 0.25);
-  const k = Math.max(0, Math.min(1, (e.deathT - 0.12) / 0.55)), ease = k * k;
-  e.root.rotation.x = e.fallDir * ease * Math.PI / 2 * 0.96;
-  e.root.position.y = 0.13 * ease;
-  if (e.deathT < 0.75) {
-    e.hips.position.y = 0.95 - 0.18 * buckle * (1 - ease);
-    if (!L.legL) { e.legL.hp.rotation.x = -0.5 * buckle * (1 - ease) + 0.1; e.legL.kn.rotation.x = 1.1 * buckle * (1 - ease * 0.7); }
-    if (!L.legR) { e.legR.hp.rotation.x = -0.3 * buckle * (1 - ease); e.legR.kn.rotation.x = 0.8 * buckle * (1 - ease * 0.5); }
-    if (!L.armL) { e.armL.sh.rotation.set(-0.8 * buckle, 0, -1.3 * ease); e.armL.el.rotation.x = -0.5; }
-    if (!L.armR) { e.armR.sh.rotation.set(-0.6 * buckle, 0, 1.3 * ease); e.armR.el.rotation.x = -0.4; }
-    if (!L.head) e.neck.rotation.x = e.fallDir * 0.5 * ease;
-    if (!L.torso) e.torso.rotation.set(e.fallDir * -0.2 * buckle, 0, 0);
-    if (e.mouth) e.mouth.scale.y = 1.2;
-    if (k >= 1 && !e.thud) { e.thud = true; AUDIO.splat(); }
-  }
-}
-
 function updateFx(dt) {
   updateParticles(dt); updatePieces(dt); updateBleeders(dt); updatePools(dt); updateDrips(dt);
   // wounded enemies leave a dripping trail
