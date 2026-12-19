@@ -1215,19 +1215,22 @@ function sawTick(dt) {
   if (part === 'torso') {
     if (!wasDead && (c.depth >= 1 || e.hp <= 0)) killEnemy(e, 'saw', 'torso', h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'gut', c.gash);
     else if (wasDead && c.depth >= 1.4 && !e.halved) {
-      const away = h.dir.clone().setY(0).normalize();
-      e.halved = true; c.gash.g.removeFromParent(); tutorial.event('sawCorpse');
-      AUDIO.gore();
-      // cut straight through the torso at the height of the blade; both halves stay ragdolls
-      let at = h.point;
-      if (segOf(e, h.obj) !== e.torso) at = e.torso.localToWorld(new V3(0, 0.08, 0));
-      const lower = sliceSegment(e, e.torso, at, 1, false);
-      lower.hangAt && hangGuts(lower.group, lower.hangAt);
-      if (e.rag) { ragSplit(e.rag); ragImpulse(e.rag, ragPoint(e.rag, 'neck'), away.clone().multiplyScalar(1.5).setY(1.2), 0.5); }
-      else launch(e.torso, new V3(away.x * 2, 3, away.z * 2));
-      blood(h.point, UP, 120, 5, 1); killMsg('Sawn in half!'); p.cut = null;
+      c.gash.g.removeFromParent();
+      halveCorpse(e, h.dir.clone().setY(0).normalize(), segOf(e, h.obj) === e.torso ? h.point : null);
+      killMsg('Sawn in half!'); p.cut = null;
     }
   } else if (!wasDead && e.hp <= 0) killEnemy(e, 'saw', part, h.dir.clone().setY(0).normalize(), 1.5, 999, false, 'bleed');
+}
+
+// cut a corpse straight through the torso (at `at`, or mid-chest); both halves stay ragdolls
+function halveCorpse(e, away, at) {
+  e.halved = true; tutorial.event('sawCorpse'); AUDIO.gore();
+  if (!at) at = e.torso.localToWorld(new V3(0, 0.08, 0));
+  const lower = sliceSegment(e, e.torso, at, 1, false);
+  lower.hangAt && hangGuts(lower.group, lower.hangAt);
+  if (e.rag) { ragSplit(e.rag); ragImpulse(e.rag, ragPoint(e.rag, 'neck'), away.clone().multiplyScalar(1.5).setY(1.2), 0.5); }
+  else launch(e.torso, new V3(away.x * 2, 3, away.z * 2));
+  blood(at, UP, 120, 5, 1);
 }
 
 function meleeTarget(range) {
@@ -1809,4 +1812,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // test hook
-window.__game = { tutorial, V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, screenSplat, lensBlood, sawOff, segOf, get state() { return state; } };
+window.__game = { tutorial, vmPass, halveCorpse, guts, chunk, blood, V3, keys, shoot, camDir, get camera() { return camera; }, spawnEnemy, doors, finishLevel, get kills() { return kills; }, get frames() { return frames; }, get player() { return player; }, get enemies() { return enemies; }, damageEnemy, killEnemy, startGame, selectWeapon, screenSplat, lensBlood, sawOff, segOf, get state() { return state; } };

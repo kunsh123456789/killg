@@ -93,4 +93,4 @@ The floor carries a GPU height-field fluid simulation (8 texels per metre over t
 - `js/audio.js`: synthesized WebAudio sound effects
 - `css/style.css`: HUD, title, disclaimer and results screens
 - `js/tutorial.js`: the red title-card tutorial
-- `art/cover.html`: the 4:3 cover poster, rendered to `art/cover.png` over a frame captured from the game (`art/frame.png`)
+- `art/cover.html`: the 3:4 portrait cover poster, rendered to `art/cover.png` over a frame captured from the game (`art/frame.png`)

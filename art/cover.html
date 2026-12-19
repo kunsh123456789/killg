@@ -3,76 +3,60 @@
 <head>
 <meta charset="utf-8">
 <title>SLAUGHTERHOUSE: cover</title>
-<!-- 4:3 cover poster. Rendered to cover.png at 1600x1200 (x2). The background is a frame from the game. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@500;700;900&display=swap" rel="stylesheet">
+<!-- 3:4 portrait cover. Rendered to cover.png at 1200x1600 (x2). The background is a frame from the game. -->
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@600;900&display=swap" rel="stylesheet">
 <style>
-  :root { --red: #ff1a1a; --ink: #0a0a0a; }
+  :root { --red: #ff1414; }
   html, body { margin: 0; background: #000; }
-  .poster { position: relative; width: 1600px; height: 1200px; overflow: hidden; background: var(--ink); color: #fff; font-family: 'Inter Tight', Helvetica, Arial, sans-serif; }
+  .poster { position: relative; width: 1200px; height: 1600px; overflow: hidden; background: #000; color: #fff; font-family: 'Inter Tight', Helvetica, Arial, sans-serif; }
+  .shot { position: absolute; inset: 0; background: url(frame.png) center / cover no-repeat; filter: contrast(1.25) saturate(1.3) brightness(1.05); }
+  .shade { position: absolute; inset: 0; background:
+      linear-gradient(to bottom, rgba(0,0,0,.85) 0%, rgba(0,0,0,.15) 26%, transparent 40%, transparent 62%, rgba(0,0,0,.2) 74%, rgba(0,0,0,.9) 100%),
+      radial-gradient(90% 60% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%); }
+  .grain { position: absolute; inset: 0; opacity: .16; mix-blend-mode: overlay; }
 
-  /* the game frame, pushed to hard black and white; the blood stays red through a second, colour-only layer */
-  .shot, .shot-red { position: absolute; inset: 0; background: url(frame.png) center / cover no-repeat; }
-  .shot { filter: grayscale(1) contrast(1.35) brightness(1.25); }
-  .shot-red { mix-blend-mode: color; filter: saturate(4); opacity: 1; }
-  .vignette { position: absolute; inset: 0; background:
-      radial-gradient(120% 100% at 58% 45%, transparent 45%, rgba(0,0,0,.6) 80%, #000 100%),
-      linear-gradient(to bottom, transparent 55%, rgba(0,0,0,.9) 82%); }
-  .grain { position: absolute; inset: 0; opacity: .18; mix-blend-mode: overlay; }
+  .word { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font: 400 100px/.8 Anton, Impact, sans-serif; color: var(--red);
+          white-space: nowrap; letter-spacing: -.005em; text-shadow: 0 6px 0 rgba(0,0,0,.35), 0 0 80px rgba(0,0,0,.6); }
+  .word span { display: inline-block; transform-origin: center top; }
+  #top { top: 26px; }
+  #bot { bottom: 34px; }
+  #bot span { transform-origin: center bottom; }
 
-  .top { position: absolute; left: 64px; top: 196px; right: 360px; display: flex; gap: 48px; font-weight: 700; font-size: 17px; letter-spacing: .14em; text-transform: uppercase; }
-  .top span:first-child { color: var(--red); }
-  .rule { position: absolute; left: 64px; right: 64px; height: 3px; background: var(--red); }
+  .tag { position: absolute; left: 34px; font-weight: 900; font-size: 26px; letter-spacing: .02em; text-transform: uppercase; text-shadow: 0 2px 12px #000; }
+  .tag b { color: var(--red); }
+  .fine { position: absolute; left: 34px; right: 34px; bottom: 10px; font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,.55); text-align: center; letter-spacing: .02em; }
 
-  h1 { position: absolute; left: 50px; bottom: 140px; margin: 0; font: 400 318px/.8 Anton, Impact, sans-serif; color: var(--red);
-       letter-spacing: -.01em; white-space: nowrap; text-shadow: 0 0 60px rgba(0,0,0,.6); }
-  .motto { position: absolute; left: 64px; bottom: 72px; font-weight: 900; font-size: 40px; letter-spacing: -.01em; }
-  .motto b { color: var(--red); font-weight: 900; }
-  .side { position: absolute; right: 64px; bottom: 72px; text-align: right; font-weight: 500; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; line-height: 1.6; color: #ddd; }
-  .fine { position: absolute; left: 64px; right: 64px; bottom: 26px; font-size: 12px; color: #8a8a8a; letter-spacing: .02em; }
-
-  /* content badge, top right: an original 17+ mark, not a ratings-board logo */
-  .badge { position: absolute; top: 44px; right: 56px; width: 236px; height: 330px; background: #000; border: 6px solid #fff; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; }
-  .badge .hd { font: 400 42px/1 Anton, Impact, sans-serif; text-align: center; letter-spacing: .01em; }
-  .badge .box { flex: 1; margin: 8px 0; background: #fff; color: #000; display: grid; place-items: center; }
-  .badge .box span { font: 400 150px/.8 Anton, Impact, sans-serif; letter-spacing: -.03em; }
-  .badge .ft { font-weight: 900; font-size: 15px; letter-spacing: .06em; text-align: center; line-height: 1.25; }
-  .badge .ft em { font-style: normal; color: var(--red); }
 </style>
 </head>
 <body>
 <div class="poster">
   <div class="shot"></div>
-  <div class="shot-red"></div>
-  <div class="vignette"></div>
-  <svg class="grain" width="1600" height="1200"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+  <div class="shade"></div>
+  <svg class="grain" width="1200" height="1600"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
 
-  <!-- blood running off the top edge -->
-  <svg width="1600" height="160" style="position:absolute;left:0;top:0" viewBox="0 0 1600 260" preserveAspectRatio="none">
-    <path fill="#c40000" d="M0 0H1600V18c-40 4-58-2-80 6s-12 70-22 72-12-60-34-66-60 10-96 6-40-8-62 4-10 118-24 120-14-96-36-108-80 4-120-2-56-10-88 2-14 44-26 46-12-36-30-42-90 6-140 0-52-8-80 4-8 150-22 152-12-130-34-142-70 6-112 2-48-6-76 6-12 52-24 54-14-42-34-48-72 4-110 0-40-6-64 6-10 88-24 90-12-70-30-80-60 2-96-2Z"/>
-    <path fill="#ff1a1a" opacity=".85" d="M0 0H1600V8c-60 2-90-2-130 4s-10 30-20 31-10-26-30-30-70 4-120 0-40 4-56 6-6 48-16 49-10-40-24-46-120 2-190-2-30 2-46 6-6 22-14 22-8-18-22-20-160 2-230-2-36 4-50 8-6 60-16 61-10-50-24-58-110 2-170-2Z"/>
-  </svg>
+  <h1 class="word" id="top"><span>SLAUGHTER</span></h1>
+  <div class="word" id="bot"><span>HOUSE</span></div>
 
-  <div class="top"><span>Transmission 001</span><span>You have been selected as an Avagad</span></div>
-
-  <div class="badge">
-    <div class="hd">ADULTS ONLY</div>
-    <div class="box"><span>17+</span></div>
-    <div class="ft">Blood and gore<br>Intense violence<br><em>Cannibalism</em></div>
-  </div>
-
-  <h1>SLAUGHTERHOUSE</h1>
-  <div class="rule" style="bottom:128px"></div>
-  <div class="motto">Hunt. <b>Kill.</b> Destroy.</div>
-  <div class="side">Chainsaw &middot; Shotgun<br>First-person arcade gore</div>
-  <div class="fine">Fiction. Every character is invented and generated by code. The enemies, “the Gaddis”, are a made-up gang and do not refer to the Gaddi people or any real community. Not rated by any ratings board.</div>
+  <div class="tag" id="tag">Hunt. <b>Kill.</b> Destroy.</div>
+  <div class="fine">Fiction. Every character is invented and generated by code. “The Gaddis” are a made-up gang and do not refer to the Gaddi people or any real community.</div>
 </div>
 <script>
-  // size the title to run edge to edge, whatever the font's metrics
+  // each word runs edge to edge; HOUSE is short, so it is capped in height and stretched a little to fill the width
   document.fonts.ready.then(() => {
-    const h = document.querySelector('h1'), want = 1600 - 2 * 52;
-    h.style.transform = 'none';
-    h.style.fontSize = (parseFloat(getComputedStyle(h).fontSize) * want / h.getBoundingClientRect().width) + 'px';
+    const W = 1200 - 2 * 22;
+    const fit = (el, maxH) => {
+      const s = el.querySelector('span');
+      el.style.fontSize = '100px'; s.style.transform = 'none';
+      const r = s.getBoundingClientRect();
+      let fs = 100 * W / r.width;
+      if (maxH && fs * r.height / 100 > maxH) fs = maxH * 100 / r.height;
+      el.style.fontSize = fs + 'px';
+      s.style.transform = `scaleX(${(W / s.getBoundingClientRect().width).toFixed(3)})`;
+      return s.getBoundingClientRect();
+    };
+    const top = fit(document.getElementById('top'));
+    const bot = fit(document.getElementById('bot'), 520);
+    document.getElementById('tag').style.top = (bot.top - 50) + 'px';
     document.body.dataset.ready = 1;
   });
 </script>
