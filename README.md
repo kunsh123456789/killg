@@ -28,7 +28,7 @@ then open http://localhost:8000. Three.js loads from the jsDelivr CDN.
 | M | mute |
 
 ## Tutorial
-Starting a run puts full-screen red title cards over the game (Anton type, with a low boom):
+Starting a run puts full-screen red title cards over the game (Anton type). Each one lands with a low, scary bass hit: a sub-bass drop, a dark beating drone and a rumble. A card fills the screen for about 3 seconds, and there is a 2-second pause between cards:
 
 1. **KILL**
 2. **PRESS 2 / SHOTGUN**: shrinks to a banner at the top and stays until you switch weapons.

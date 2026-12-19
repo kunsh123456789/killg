@@ -2,10 +2,10 @@
 // the gaps), each one shrinking to a banner at the top until the player does what it says.
 //   KILL  ->  PRESS 2 / SHOTGUN  ->  (first kill) SAW THEIR / CORPSE  ->  EAT / THEIR LIMBS
 const STEPS = [
-  { lines: ['KILL'], hold: 1.5, auto: true },
-  { lines: ['PRESS 2', 'SHOTGUN'], hold: 1.8, done: g => g.weapon() === 1 },
-  { lines: ['SAW THEIR', 'CORPSE'], hold: 1.8, ready: g => g.kills() > 0, done: (g, ev) => ev.sawCorpse },
-  { lines: ['EAT', 'THEIR LIMBS'], hold: 1.8, done: (g, ev) => ev.eat },
+  { lines: ['KILL'], hold: 2.6, auto: true },
+  { lines: ['PRESS 2', 'SHOTGUN'], hold: 3.2, done: g => g.weapon() === 1 },
+  { lines: ['SAW THEIR', 'CORPSE'], hold: 3.2, ready: g => g.kills() > 0, done: (g, ev) => ev.sawCorpse },
+  { lines: ['EAT', 'THEIR LIMBS'], hold: 3.2, done: (g, ev) => ev.eat },
 ];
 
 export function createTutorial(el, game) {
@@ -39,7 +39,7 @@ export function createTutorial(el, game) {
   if (document.fonts && document.fonts.load) document.fonts.load('100px Anton').then(fit).catch(() => {});
 
   return {
-    start() { if (finished) return; for (const k in ev) delete ev[k]; wait = 0.35; step = -1; phase = 'off'; el.hidden = true; },
+    start() { if (finished) return; for (const k in ev) delete ev[k]; wait = 1.2; step = -1; phase = 'off'; el.hidden = true; },
     event(name) { ev[name] = true; },
     update(dt) {
       if (finished) return;
@@ -53,11 +53,11 @@ export function createTutorial(el, game) {
       t += dt;
       const s = STEPS[step];
       if (phase === 'big' && t >= s.hold) {
-        if (s.auto || s.done(game, ev)) { hide(); wait = 0.5; return; }
+        if (s.auto || s.done(game, ev)) { hide(); wait = 2.2; return; }
         phase = 'small'; el.className = 'small'; fit();
       }
       if (phase === 'small' && s.done(game, ev)) { el.classList.add('cleared'); phase = 'clearing'; t = 0; }
-      if (phase === 'clearing' && t > 0.45) { hide(); wait = 0.6; }
+      if (phase === 'clearing' && t > 0.45) { hide(); wait = 2.0; }
     },
     get active() { return !finished; },
   };

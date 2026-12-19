@@ -1726,7 +1726,7 @@ function grabMouse() {
   if (noLock || !renderer.domElement.requestPointerLock) { noLock = true; return; }
   try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => { noLock = true; }); } catch { noLock = true; }
 }
-const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.boom() });
+const tutorial = createTutorial($('tut'), { weapon: () => player.wpn, kills: () => kills, sound: () => AUDIO.dread() });
 let tutStarted = false;
 function startGame() {
   AUDIO.init(); AUDIO.music(true);

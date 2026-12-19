@@ -198,7 +198,30 @@ const AUDIO = (() => {
     alert()    { const f = 180 + Math.random() * 80; tone('sawtooth', f, f * 1.5, 0.2, 0.08); },
     enemyGun() { noise(0.14, 'bandpass', 1200, 0.4); },
     // a deep cinematic hit for the title cards
-    boom()     { tone('sine', 70, 28, 1.1, 0.9); tone('sawtooth', 55, 30, 0.5, 0.12); noise(0.9, 'lowpass', 260, 0.7); },
+    // a low, scary hit for the tutorial cards: a sub-bass drop, a slow beating drone and a rumble that swells and dies
+    dread() {
+      if (!ac) return;
+      const t = ac.currentTime, out = ac.createGain(); out.gain.value = 1; out.connect(master);
+      const env = (g, a, peak, hold, len) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + len); };
+      // sub-bass impact that drops in pitch
+      const sub = ac.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(62, t); sub.frequency.exponentialRampToValueAtTime(26, t + 2.6);
+      const sg = ac.createGain(); env(sg, 0.02, 0.9, 0.9, 3.6); sub.connect(sg); sg.connect(out);
+      // two detuned low saws a tritone apart, filtered dark, beating against each other
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
+      lp.frequency.setValueAtTime(320, t); lp.frequency.exponentialRampToValueAtTime(70, t + 4);
+      const dg = ac.createGain(); env(dg, 0.5, 0.3, 2.4, 4.4); lp.connect(dg); dg.connect(out);
+      const oscs = [sub];
+      for (const f of [36.7, 37.6, 51.9]) {
+        const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); oscs.push(o);
+      }
+      // rumble: looping noise through a low band, swelling in after the hit
+      const n = ac.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+      const nf = ac.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 140; nf.Q.value = 1.5;
+      const ng = ac.createGain(); env(ng, 1.1, 0.6, 2.2, 4.2); n.connect(nf); nf.connect(ng); ng.connect(out);
+      for (const o of oscs) { o.start(t); o.stop(t + 4.5); }
+      n.start(t); n.stop(t + 4.5);
+    },
     swing()    { noise(0.2, 'bandpass', 600, 0.15, 0.5); },
     hurt()     { tone('square', 190, 70, 0.25, 0.18); },
     pickup()   { tone('square', 600, 1200, 0.12, 0.1); },
